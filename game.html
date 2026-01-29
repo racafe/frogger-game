@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Frogger - Game Screen</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+    }
+    body {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      color: #fff;
+    }
+
+    .connection-screen {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 30px;
+      padding: 40px;
+    }
+
+    .title {
+      font-size: 48px;
+      font-weight: bold;
+      color: #4ade80;
+      text-shadow: 0 0 20px rgba(74, 222, 128, 0.5);
+      margin-bottom: 10px;
+    }
+
+    .subtitle {
+      font-size: 18px;
+      color: rgba(255, 255, 255, 0.7);
+      margin-bottom: 20px;
+    }
+
+    .qr-container {
+      background: #fff;
+      padding: 20px;
+      border-radius: 16px;
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+    }
+
+    #qrcode {
+      width: 200px;
+      height: 200px;
+    }
+
+    #qrcode canvas {
+      width: 100% !important;
+      height: 100% !important;
+    }
+
+    .room-code-container {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .room-code-label {
+      font-size: 14px;
+      color: rgba(255, 255, 255, 0.6);
+      text-transform: uppercase;
+      letter-spacing: 2px;
+    }
+
+    .room-code {
+      font-size: 48px;
+      font-weight: bold;
+      letter-spacing: 12px;
+      color: #4ade80;
+      font-family: 'Courier New', monospace;
+      text-shadow: 0 0 10px rgba(74, 222, 128, 0.5);
+    }
+
+    .status-container {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .status-indicator {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .status-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: #f59e0b;
+      animation: pulse 1.5s ease-in-out infinite;
+    }
+
+    .status-dot.connected {
+      background: #4ade80;
+      animation: none;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.5; transform: scale(0.9); }
+    }
+
+    .status-text {
+      font-size: 20px;
+      color: rgba(255, 255, 255, 0.8);
+    }
+
+    .status-text.connected {
+      color: #4ade80;
+    }
+
+    .instructions {
+      font-size: 14px;
+      color: rgba(255, 255, 255, 0.5);
+      text-align: center;
+      max-width: 400px;
+      line-height: 1.6;
+    }
+
+    .controller-url {
+      font-size: 12px;
+      color: rgba(255, 255, 255, 0.4);
+      margin-top: 20px;
+      font-family: 'Courier New', monospace;
+    }
+
+    /* Hidden game area - will be shown once connected */
+    .game-area {
+      display: none;
+      width: 100%;
+      height: 100%;
+    }
+  </style>
+</head>
+<body>
+  <div class="connection-screen" id="connectionScreen">
+    <h1 class="title">FROGGER</h1>
+    <p class="subtitle">Scan to connect your phone as a controller</p>
+
+    <div class="qr-container">
+      <div id="qrcode"></div>
+    </div>
+
+    <div class="room-code-container">
+      <span class="room-code-label">Room Code</span>
+      <span class="room-code" id="roomCode">----</span>
+    </div>
+
+    <div class="status-container">
+      <div class="status-indicator">
+        <div class="status-dot" id="statusDot"></div>
+        <span class="status-text" id="statusText">Connecting to server...</span>
+      </div>
+    </div>
+
+    <p class="instructions">
+      Open the camera app on your phone and scan the QR code,
+      or visit the URL below and enter the room code manually.
+    </p>
+
+    <span class="controller-url" id="controllerUrl"></span>
+  </div>
+
+  <div class="game-area" id="gameArea">
+    <!-- Game canvas will go here in a future story -->
+  </div>
+
+  <!-- QRCode.js library from CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.3/build/qrcode.min.js"></script>
+
+  <script type="module">
+    // Configuration
+    const GAME_HOSTNAME = window.location.hostname;
+    const IS_SSL = window.location.protocol === 'https:';
+
+    // Detect if we're on localhost or a raw IP address
+    const IS_IP_HOST = /^[0-9.]+$/.test(GAME_HOSTNAME);
+    const IS_DEV_HOST = GAME_HOSTNAME === 'localhost' || IS_IP_HOST;
+
+    // WebSocket URL: dev uses direct port, production uses subdomain
+    const WS_URL = IS_DEV_HOST || !IS_SSL
+      ? `ws://${GAME_HOSTNAME}:3000`
+      : `wss://ws.${GAME_HOSTNAME}`;
+
+    // Controller URL: same host but different page
+    const CONTROLLER_BASE_URL = IS_SSL
+      ? `https://${GAME_HOSTNAME}`
+      : `http://${GAME_HOSTNAME}${IS_DEV_HOST ? ':' + window.location.port : ''}`;
+
+    // DOM elements
+    const connectionScreen = document.getElementById('connectionScreen');
+    const gameArea = document.getElementById('gameArea');
+    const qrcodeElement = document.getElementById('qrcode');
+    const roomCodeElement = document.getElementById('roomCode');
+    const statusDot = document.getElementById('statusDot');
+    const statusText = document.getElementById('statusText');
+    const controllerUrlElement = document.getElementById('controllerUrl');
+
+    // State
+    let ws = null;
+    let roomCode = null;
+    let isConnected = false;
+    let playerConnected = false;
+
+    // Update status display
+    function setStatus(text, isPlayerConnected = false) {
+      statusText.textContent = text;
+
+      if (isPlayerConnected) {
+        statusDot.classList.add('connected');
+        statusText.classList.add('connected');
+      } else {
+        statusDot.classList.remove('connected');
+        statusText.classList.remove('connected');
+      }
+    }
+
+    // Generate QR code for controller URL
+    function generateQRCode(code) {
+      const controllerUrl = `${CONTROLLER_BASE_URL}/controller.html?room=${code}`;
+
+      // Clear any existing QR code
+      qrcodeElement.innerHTML = '';
+
+      // Generate new QR code
+      QRCode.toCanvas(controllerUrl, {
+        width: 200,
+        margin: 0,
+        color: {
+          dark: '#1a1a2e',
+          light: '#ffffff'
+        }
+      }, (error, canvas) => {
+        if (error) {
+          console.error('QR Code generation error:', error);
+          return;
+        }
+        qrcodeElement.appendChild(canvas);
+      });
+
+      // Update display URL
+      controllerUrlElement.textContent = controllerUrl;
+    }
+
+    // Update room code display
+    function updateRoomCode(code) {
+      roomCode = code;
+      roomCodeElement.textContent = code;
+      generateQRCode(code);
+    }
+
+    // Connect to WebSocket server
+    function connect() {
+      setStatus('Connecting to server...');
+
+      ws = new WebSocket(WS_URL);
+
+      ws.onopen = () => {
+        isConnected = true;
+        setStatus('Creating room...');
+
+        // Request a new room
+        ws.send(JSON.stringify({ type: 'create_room' }));
+      };
+
+      ws.onmessage = (event) => {
+        const message = JSON.parse(event.data);
+        handleMessage(message);
+      };
+
+      ws.onerror = (error) => {
+        console.error('WebSocket error:', error);
+        setStatus('Connection error - retrying...');
+        isConnected = false;
+
+        // Retry connection after a delay
+        setTimeout(connect, 3000);
+      };
+
+      ws.onclose = () => {
+        if (isConnected) {
+          isConnected = false;
+          setStatus('Disconnected - reconnecting...');
+          setTimeout(connect, 2000);
+        }
+      };
+    }
+
+    // Handle incoming WebSocket messages
+    function handleMessage(message) {
+      switch (message.type) {
+        case 'room_created':
+          updateRoomCode(message.data.roomCode);
+          setStatus('Waiting for controller...');
+          break;
+
+        case 'player_joined':
+          playerConnected = true;
+          setStatus('Controller connected!', true);
+          break;
+
+        case 'player_disconnected':
+          playerConnected = false;
+          setStatus('Controller disconnected - waiting...', false);
+          break;
+
+        case 'error':
+          console.error('Server error:', message.data?.message);
+          setStatus(`Error: ${message.data?.message || 'Unknown error'}`);
+          break;
+
+        case 'reconnected':
+          setStatus(playerConnected ? 'Controller connected!' : 'Waiting for controller...', playerConnected);
+          break;
+
+        default:
+          // Forward other messages to game logic (future stories)
+          console.log('Game message:', message);
+          break;
+      }
+    }
+
+    // Initialize
+    connect();
+  </script>
+</body>
+</html>

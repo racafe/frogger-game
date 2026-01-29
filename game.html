@@ -147,6 +147,22 @@
       display: none;
       width: 100%;
       height: 100%;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: #000;
+    }
+
+    .game-area.visible {
+      display: flex;
+    }
+
+    #gameCanvas {
+      /* Pixel-perfect rendering - no anti-aliasing */
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+      border: 4px solid #333;
+      box-shadow: 0 0 40px rgba(74, 222, 128, 0.3);
     }
   </style>
 </head>
@@ -180,7 +196,7 @@
   </div>
 
   <div class="game-area" id="gameArea">
-    <!-- Game canvas will go here in a future story -->
+    <canvas id="gameCanvas"></canvas>
   </div>
 
   <!-- QRCode.js library from CDN -->
@@ -340,6 +356,600 @@
 
     // Initialize
     connect();
+
+    // ========================================
+    // GAME CANVAS & SPRITE RENDERING SYSTEM
+    // ========================================
+
+    // Classic Frogger arcade proportions (224x256 original, scaled up)
+    const SCALE = 3; // Scale factor for modern displays
+    const CANVAS_WIDTH = 224 * SCALE;  // 672px
+    const CANVAS_HEIGHT = 256 * SCALE; // 768px
+    const TILE_SIZE = 16 * SCALE;      // 48px (each lane/tile is 16px in original)
+
+    // Lane configuration (14 lanes from bottom to top + header)
+    const LANES = {
+      HEADER: 0,           // Score/lives display area
+      HOME_ROW: 1,         // Goal lilypads (5 homes)
+      RIVER_START: 2,      // River lanes (5 lanes)
+      RIVER_END: 6,
+      MEDIAN: 7,           // Safe median zone
+      ROAD_START: 8,       // Road lanes (5 lanes)
+      ROAD_END: 12,
+      START_ZONE: 13,      // Frog start position (safe)
+      FOOTER: 14           // Bottom border
+    };
+
+    // Authentic Frogger Color Palette (based on arcade original)
+    const COLORS = {
+      // Background colors
+      BLACK: '#000000',
+      DARK_BLUE: '#000050',
+      WATER_BLUE: '#0000a8',
+      ROAD_GRAY: '#404040',
+      ROAD_DARK: '#282828',
+      GRASS_GREEN: '#00a800',
+      GRASS_DARK: '#006800',
+      MEDIAN_PURPLE: '#800080',
+
+      // Sprite colors
+      FROG_GREEN: '#00ff00',
+      FROG_LIGHT: '#80ff80',
+      FROG_DARK: '#008800',
+      FROG_EYE: '#ffffff',
+      FROG_PUPIL: '#000000',
+
+      // Car colors (multiple types)
+      CAR_RED: '#ff0000',
+      CAR_YELLOW: '#ffff00',
+      CAR_PINK: '#ff80ff',
+      CAR_WHITE: '#ffffff',
+      CAR_BLUE: '#0080ff',
+      CAR_ORANGE: '#ff8000',
+
+      // Truck colors
+      TRUCK_BODY: '#ff00ff',
+      TRUCK_CABIN: '#ff80ff',
+      TRUCK_DETAIL: '#800080',
+
+      // Log colors
+      LOG_BROWN: '#804000',
+      LOG_LIGHT: '#a06020',
+      LOG_DARK: '#603000',
+      LOG_BARK: '#402000',
+
+      // Turtle colors
+      TURTLE_GREEN: '#00a800',
+      TURTLE_SHELL: '#008000',
+      TURTLE_HEAD: '#80ff80',
+      TURTLE_LIGHT: '#00ff00',
+
+      // UI colors
+      UI_WHITE: '#ffffff',
+      UI_YELLOW: '#ffff00',
+      LILYPAD_GREEN: '#00a800',
+      LILYPAD_DARK: '#006800'
+    };
+
+    // Canvas setup
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+
+    canvas.width = CANVAS_WIDTH;
+    canvas.height = CANVAS_HEIGHT;
+
+    // Disable image smoothing for pixel-perfect rendering
+    ctx.imageSmoothingEnabled = false;
+    ctx.mozImageSmoothingEnabled = false;
+    ctx.webkitImageSmoothingEnabled = false;
+    ctx.msImageSmoothingEnabled = false;
+
+    // ========================================
+    // SPRITE RENDERING UTILITIES
+    // ========================================
+
+    // Draw a single pixel (scaled)
+    function drawPixel(x, y, color) {
+      ctx.fillStyle = color;
+      ctx.fillRect(x * SCALE, y * SCALE, SCALE, SCALE);
+    }
+
+    // Draw a pixel array sprite at position
+    function drawSprite(sprite, x, y, flipX = false) {
+      const height = sprite.length;
+      const width = sprite[0].length;
+
+      for (let row = 0; row < height; row++) {
+        for (let col = 0; col < width; col++) {
+          const color = sprite[row][flipX ? (width - 1 - col) : col];
+          if (color !== null && color !== 'transparent') {
+            const px = x + col;
+            const py = y + row;
+            drawPixel(px, py, color);
+          }
+        }
+      }
+    }
+
+    // ========================================
+    // SPRITE DEFINITIONS (16x16 pixel art)
+    // ========================================
+
+    // Shorthand color aliases for sprite definitions
+    const _ = null; // Transparent
+    const FG = COLORS.FROG_GREEN;
+    const FL = COLORS.FROG_LIGHT;
+    const FD = COLORS.FROG_DARK;
+    const FE = COLORS.FROG_EYE;
+    const FP = COLORS.FROG_PUPIL;
+    const CR = COLORS.CAR_RED;
+    const CY = COLORS.CAR_YELLOW;
+    const CP = COLORS.CAR_PINK;
+    const CW = COLORS.CAR_WHITE;
+    const CB = COLORS.CAR_BLUE;
+    const CO = COLORS.CAR_ORANGE;
+    const BK = COLORS.BLACK;
+    const TB = COLORS.TRUCK_BODY;
+    const TC = COLORS.TRUCK_CABIN;
+    const TD = COLORS.TRUCK_DETAIL;
+    const LB = COLORS.LOG_BROWN;
+    const LL = COLORS.LOG_LIGHT;
+    const LD = COLORS.LOG_DARK;
+    const LK = COLORS.LOG_BARK;
+    const TG = COLORS.TURTLE_GREEN;
+    const TS = COLORS.TURTLE_SHELL;
+    const TH = COLORS.TURTLE_HEAD;
+    const TL = COLORS.TURTLE_LIGHT;
+
+    // FROG SPRITES
+    const FROG_IDLE = [
+      [_, _, _, _, _, FG, FG, _, _, FG, FG, _, _, _, _, _],
+      [_, _, _, _, FG, FE, FE, FG, FG, FE, FE, FG, _, _, _, _],
+      [_, _, _, _, FG, FP, FE, FG, FG, FE, FP, FG, _, _, _, _],
+      [_, _, _, _, _, FG, FG, FG, FG, FG, FG, _, _, _, _, _],
+      [_, _, FG, _, _, FG, FG, FG, FG, FG, FG, _, _, FG, _, _],
+      [_, FG, FG, FG, FG, FL, FG, FG, FG, FG, FL, FG, FG, FG, FG, _],
+      [_, FG, _, FG, FG, FG, FG, FG, FG, FG, FG, FG, FG, _, FG, _],
+      [_, _, _, _, FG, FG, FG, FG, FG, FG, FG, FG, _, _, _, _],
+      [_, _, _, FG, FG, FG, FD, FD, FD, FD, FG, FG, FG, _, _, _],
+      [_, _, FG, FG, _, FG, FG, FG, FG, FG, FG, _, FG, FG, _, _],
+      [_, FG, FG, _, _, FG, FG, FG, FG, FG, FG, _, _, FG, FG, _],
+      [_, FG, _, _, _, FD, FG, FG, FG, FG, FD, _, _, _, FG, _],
+      [FG, FG, _, _, _, _, FG, FG, FG, FG, _, _, _, _, FG, FG],
+      [FG, _, _, _, _, _, FG, _, _, FG, _, _, _, _, _, FG],
+      [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _],
+      [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _]
+    ];
+
+    const FROG_HOP_1 = [
+      [_, _, _, _, _, FG, FG, _, _, FG, FG, _, _, _, _, _],
+      [_, _, _, _, FG, FE, FE, FG, FG, FE, FE, FG, _, _, _, _],
+      [_, _, _, _, FG, FP, FE, FG, FG, FE, FP, FG, _, _, _, _],
+      [_, _, _, _, _, FG, FG, FG, FG, FG, FG, _, _, _, _, _],
+      [_, FG, FG, _, _, FG, FG, FG, FG, FG, FG, _, _, FG, FG, _],
+      [FG, FG, FG, FG, FG, FL, FG, FG, FG, FG, FL, FG, FG, FG, FG, FG],
+      [FG, _, _, FG, FG, FG, FG, FG, FG, FG, FG, FG, FG, _, _, FG],
+      [_, _, _, _, FG, FG, FG, FG, FG, FG, FG, FG, _, _, _, _],
+      [_, _, _, _, FG, FG, FD, FD, FD, FD, FG, FG, _, _, _, _],
+      [_, _, _, _, _, FG, FG, FG, FG, FG, FG, _, _, _, _, _],
+      [_, _, _, _, _, FG, FG, FG, FG, FG, FG, _, _, _, _, _],
+      [_, _, _, _, FD, FG, FG, FG, FG, FG, FG, FD, _, _, _, _],
+      [_, _, _, FG, FG, _, FG, FG, FG, FG, _, FG, FG, _, _, _],
+      [_, _, FG, FG, _, _, FG, _, _, FG, _, _, FG, FG, _, _],
+      [_, FG, FG, _, _, _, _, _, _, _, _, _, _, FG, FG, _],
+      [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _]
+    ];
+
+    const FROG_HOP_2 = [
+      [_, _, _, _, _, FG, FG, _, _, FG, FG, _, _, _, _, _],
+      [_, _, _, _, FG, FE, FE, FG, FG, FE, FE, FG, _, _, _, _],
+      [_, _, _, _, FG, FP, FE, FG, FG, FE, FP, FG, _, _, _, _],
+      [_, _, FG, _, _, FG, FG, FG, FG, FG, FG, _, _, FG, _, _],
+      [_, FG, FG, _, _, FG, FG, FG, FG, FG, FG, _, _, FG, FG, _],
+      [FG, FG, _, FG, FG, FL, FG, FG, FG, FG, FL, FG, FG, _, FG, FG],
+      [FG, _, _, FG, FG, FG, FG, FG, FG, FG, FG, FG, FG, _, _, FG],
+      [_, _, _, FG, FG, FG, FG, FG, FG, FG, FG, FG, FG, _, _, _],
+      [_, _, _, _, FG, FG, FD, FD, FD, FD, FG, FG, _, _, _, _],
+      [_, _, _, _, _, FG, FG, FG, FG, FG, FG, _, _, _, _, _],
+      [_, _, _, _, _, FD, FG, FG, FG, FG, FD, _, _, _, _, _],
+      [_, _, _, _, FG, FG, FG, _, _, FG, FG, FG, _, _, _, _],
+      [_, _, _, FG, FG, _, _, _, _, _, _, FG, FG, _, _, _],
+      [_, _, FG, FG, _, _, _, _, _, _, _, _, FG, FG, _, _],
+      [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _],
+      [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _]
+    ];
+
+    // CAR SPRITES (different colors/types)
+    function createCarSprite(bodyColor, highlightColor) {
+      return [
+        [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _],
+        [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _],
+        [_, _, _, _, BK, BK, BK, BK, BK, BK, BK, BK, _, _, _, _],
+        [_, _, _, BK, bodyColor, bodyColor, bodyColor, bodyColor, bodyColor, bodyColor, bodyColor, bodyColor, BK, _, _, _],
+        [_, _, BK, bodyColor, highlightColor, highlightColor, bodyColor, bodyColor, highlightColor, highlightColor, bodyColor, bodyColor, bodyColor, BK, _, _],
+        [_, BK, bodyColor, bodyColor, CW, CW, bodyColor, bodyColor, CW, CW, bodyColor, bodyColor, bodyColor, bodyColor, BK, _],
+        [_, BK, bodyColor, bodyColor, CW, CW, bodyColor, bodyColor, CW, CW, bodyColor, bodyColor, bodyColor, bodyColor, BK, _],
+        [_, BK, bodyColor, bodyColor, bodyColor, bodyColor, bodyColor, bodyColor, bodyColor, bodyColor, bodyColor, bodyColor, bodyColor, bodyColor, BK, _],
+        [_, BK, bodyColor, bodyColor, bodyColor, bodyColor, bodyColor, bodyColor, bodyColor, bodyColor, bodyColor, bodyColor, bodyColor, bodyColor, BK, _],
+        [_, _, BK, bodyColor, bodyColor, bodyColor, bodyColor, bodyColor, bodyColor, bodyColor, bodyColor, bodyColor, bodyColor, BK, _, _],
+        [_, _, _, BK, BK, BK, BK, BK, BK, BK, BK, BK, BK, _, _, _],
+        [_, _, BK, BK, _, _, _, _, _, _, _, _, BK, BK, _, _],
+        [_, _, BK, BK, _, _, _, _, _, _, _, _, BK, BK, _, _],
+        [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _],
+        [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _],
+        [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _]
+      ];
+    }
+
+    const CAR_RED_SPRITE = createCarSprite(CR, CW);
+    const CAR_YELLOW_SPRITE = createCarSprite(CY, CW);
+    const CAR_PINK_SPRITE = createCarSprite(CP, CW);
+    const CAR_BLUE_SPRITE = createCarSprite(CB, CW);
+    const CAR_ORANGE_SPRITE = createCarSprite(CO, CW);
+
+    // TRUCK SPRITE (wider vehicle, 32x16)
+    const TRUCK_SPRITE = [
+      [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _],
+      [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _],
+      [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, BK, BK, BK, BK, BK, BK, BK, BK, BK, _, _, _, _, _, _],
+      [_, _, BK, BK, BK, BK, BK, BK, BK, BK, BK, BK, BK, BK, BK, BK, BK, TB, TB, TB, TB, TB, TB, TB, TB, TB, BK, _, _, _, _, _],
+      [_, BK, TB, TB, TB, TB, TB, TB, TB, TB, TB, TB, TB, TB, TB, TB, TB, TB, TC, TC, TB, TB, TC, TC, TB, TB, TB, BK, _, _, _, _],
+      [_, BK, TB, TD, TD, TD, TD, TD, TD, TD, TD, TD, TD, TD, TD, TB, TB, TB, CW, CW, TB, TB, CW, CW, TB, TB, TB, BK, _, _, _, _],
+      [_, BK, TB, TD, TD, TD, TD, TD, TD, TD, TD, TD, TD, TD, TD, TB, TB, TB, CW, CW, TB, TB, CW, CW, TB, TB, TB, BK, _, _, _, _],
+      [_, BK, TB, TB, TB, TB, TB, TB, TB, TB, TB, TB, TB, TB, TB, TB, TB, TB, TB, TB, TB, TB, TB, TB, TB, TB, TB, BK, _, _, _, _],
+      [_, BK, TB, TB, TB, TB, TB, TB, TB, TB, TB, TB, TB, TB, TB, TB, TB, TB, TB, TB, TB, TB, TB, TB, TB, TB, TB, BK, _, _, _, _],
+      [_, _, BK, TB, TB, TB, TB, TB, TB, TB, TB, TB, TB, TB, TB, TB, TB, TB, TB, TB, TB, TB, TB, TB, TB, TB, BK, _, _, _, _, _],
+      [_, _, _, BK, BK, BK, BK, BK, BK, BK, BK, BK, BK, BK, BK, BK, BK, BK, BK, BK, BK, BK, BK, BK, BK, BK, _, _, _, _, _, _],
+      [_, _, BK, BK, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, BK, BK, _, _, _, _, _, _],
+      [_, _, BK, BK, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, BK, BK, _, _, _, _, _, _],
+      [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _],
+      [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _],
+      [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _]
+    ];
+
+    // LOG SPRITES (different sizes: small 24px, medium 48px, large 72px in original)
+    function createLogSprite(widthTiles) {
+      const width = widthTiles * 16;
+      const sprite = [];
+
+      for (let y = 0; y < 16; y++) {
+        const row = [];
+        for (let x = 0; x < width; x++) {
+          // Top and bottom edges
+          if (y < 3 || y > 12) {
+            row.push(_);
+          }
+          // Bark edges
+          else if (y === 3 || y === 12) {
+            if (x < 2 || x >= width - 2) row.push(_);
+            else row.push(LK);
+          }
+          // Log body
+          else {
+            if (x < 2 || x >= width - 2) {
+              row.push(y === 7 || y === 8 ? LD : _);
+            } else if (x === 2 || x === width - 3) {
+              row.push(LD);
+            } else {
+              // Wood grain pattern
+              if (y === 7 || y === 8) {
+                row.push(LL);
+              } else if ((x + y) % 6 === 0) {
+                row.push(LD);
+              } else {
+                row.push(LB);
+              }
+            }
+          }
+        }
+        sprite.push(row);
+      }
+      return sprite;
+    }
+
+    const LOG_SMALL = createLogSprite(2);   // 32px wide
+    const LOG_MEDIUM = createLogSprite(3);  // 48px wide
+    const LOG_LARGE = createLogSprite(4);   // 64px wide
+
+    // TURTLE SPRITES (group of 2-3 turtles)
+    const TURTLE_SPRITE = [
+      [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _],
+      [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _],
+      [_, _, _, _, _, TG, TG, _, _, TG, TG, _, _, _, _, _],
+      [_, _, _, _, TG, TS, TS, TG, TG, TS, TS, TG, _, _, _, _],
+      [_, _, _, TG, TS, TL, TS, TS, TS, TS, TL, TS, TG, _, _, _],
+      [_, _, TH, TG, TS, TS, TS, TS, TS, TS, TS, TS, TG, TH, _, _],
+      [_, _, TH, TS, TS, TS, TS, TS, TS, TS, TS, TS, TS, TH, _, _],
+      [_, _, _, TS, TS, TS, TS, TS, TS, TS, TS, TS, TS, _, _, _],
+      [_, _, _, TS, TS, TS, TS, TS, TS, TS, TS, TS, TS, _, _, _],
+      [_, _, TH, TS, TS, TS, TS, TS, TS, TS, TS, TS, TS, TH, _, _],
+      [_, _, TH, TG, TS, TS, TS, TS, TS, TS, TS, TS, TG, TH, _, _],
+      [_, _, _, TG, TS, TL, TS, TS, TS, TS, TL, TS, TG, _, _, _],
+      [_, _, _, _, TG, TS, TS, TG, TG, TS, TS, TG, _, _, _, _],
+      [_, _, _, _, _, TG, TG, _, _, TG, TG, _, _, _, _, _],
+      [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _],
+      [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _]
+    ];
+
+    // Diving animation frames for turtles
+    const TURTLE_DIVING_1 = [
+      [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _],
+      [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _],
+      [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _],
+      [_, _, _, _, _, TG, TG, _, _, TG, TG, _, _, _, _, _],
+      [_, _, _, _, TG, TS, TS, TG, TG, TS, TS, TG, _, _, _, _],
+      [_, _, _, TG, TS, TL, TS, TS, TS, TS, TL, TS, TG, _, _, _],
+      [_, _, _, TG, TS, TS, TS, TS, TS, TS, TS, TS, TG, _, _, _],
+      [_, _, _, TS, TS, TS, TS, TS, TS, TS, TS, TS, TS, _, _, _],
+      [_, _, _, TS, TS, TS, TS, TS, TS, TS, TS, TS, TS, _, _, _],
+      [_, _, _, TG, TS, TS, TS, TS, TS, TS, TS, TS, TG, _, _, _],
+      [_, _, _, TG, TS, TL, TS, TS, TS, TS, TL, TS, TG, _, _, _],
+      [_, _, _, _, TG, TS, TS, TG, TG, TS, TS, TG, _, _, _, _],
+      [_, _, _, _, _, TG, TG, _, _, TG, TG, _, _, _, _, _],
+      [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _],
+      [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _],
+      [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _]
+    ];
+
+    const TURTLE_DIVING_2 = [
+      [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _],
+      [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _],
+      [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _],
+      [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _],
+      [_, _, _, _, _, _, TG, _, _, TG, _, _, _, _, _, _],
+      [_, _, _, _, _, TG, TS, TG, TG, TS, TG, _, _, _, _, _],
+      [_, _, _, _, TG, TS, TS, TS, TS, TS, TS, TG, _, _, _, _],
+      [_, _, _, _, TS, TS, TS, TS, TS, TS, TS, TS, _, _, _, _],
+      [_, _, _, _, TS, TS, TS, TS, TS, TS, TS, TS, _, _, _, _],
+      [_, _, _, _, TG, TS, TS, TS, TS, TS, TS, TG, _, _, _, _],
+      [_, _, _, _, _, TG, TS, TG, TG, TS, TG, _, _, _, _, _],
+      [_, _, _, _, _, _, TG, _, _, TG, _, _, _, _, _, _],
+      [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _],
+      [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _],
+      [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _],
+      [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _]
+    ];
+
+    const TURTLE_SUBMERGED = [
+      [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _],
+      [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _],
+      [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _],
+      [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _],
+      [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _],
+      [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _],
+      [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _],
+      [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _],
+      [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _],
+      [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _],
+      [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _],
+      [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _],
+      [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _],
+      [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _],
+      [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _],
+      [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _]
+    ];
+
+    // ========================================
+    // GAME RENDERING FUNCTIONS
+    // ========================================
+
+    // Draw the game background (lanes)
+    function drawBackground() {
+      // Clear canvas
+      ctx.fillStyle = COLORS.BLACK;
+      ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+
+      // Header area (score/time)
+      ctx.fillStyle = COLORS.DARK_BLUE;
+      ctx.fillRect(0, 0, CANVAS_WIDTH, TILE_SIZE);
+
+      // Home row (goal area with lilypads)
+      ctx.fillStyle = COLORS.DARK_BLUE;
+      ctx.fillRect(0, TILE_SIZE, CANVAS_WIDTH, TILE_SIZE);
+
+      // Draw lilypad homes (5 goal spots)
+      for (let i = 0; i < 5; i++) {
+        const homeX = (i * 3 + 1) * TILE_SIZE - TILE_SIZE / 4;
+        drawLilypad(homeX, TILE_SIZE + 8 * SCALE);
+      }
+
+      // River lanes (water)
+      ctx.fillStyle = COLORS.WATER_BLUE;
+      ctx.fillRect(0, TILE_SIZE * 2, CANVAS_WIDTH, TILE_SIZE * 5);
+
+      // Median (safe zone between river and road)
+      drawGrassStripe(TILE_SIZE * 7);
+
+      // Road lanes
+      ctx.fillStyle = COLORS.ROAD_GRAY;
+      ctx.fillRect(0, TILE_SIZE * 8, CANVAS_WIDTH, TILE_SIZE * 5);
+
+      // Road lane markings (dashed lines)
+      ctx.fillStyle = COLORS.UI_WHITE;
+      for (let lane = 0; lane < 4; lane++) {
+        const y = TILE_SIZE * (8.5 + lane) + TILE_SIZE / 2 - 2 * SCALE;
+        for (let dash = 0; dash < 14; dash++) {
+          ctx.fillRect(dash * TILE_SIZE + 16 * SCALE, y, 16 * SCALE, 2 * SCALE);
+        }
+      }
+
+      // Start zone (grass)
+      drawGrassStripe(TILE_SIZE * 13);
+
+      // Footer
+      ctx.fillStyle = COLORS.DARK_BLUE;
+      ctx.fillRect(0, TILE_SIZE * 14, CANVAS_WIDTH, TILE_SIZE);
+    }
+
+    // Draw a grass stripe
+    function drawGrassStripe(y) {
+      ctx.fillStyle = COLORS.GRASS_GREEN;
+      ctx.fillRect(0, y, CANVAS_WIDTH, TILE_SIZE);
+
+      // Add grass texture
+      ctx.fillStyle = COLORS.GRASS_DARK;
+      for (let x = 0; x < CANVAS_WIDTH; x += 8 * SCALE) {
+        ctx.fillRect(x, y + 2 * SCALE, 2 * SCALE, 4 * SCALE);
+        ctx.fillRect(x + 4 * SCALE, y + TILE_SIZE - 6 * SCALE, 2 * SCALE, 4 * SCALE);
+      }
+    }
+
+    // Draw a lilypad (goal)
+    function drawLilypad(x, y) {
+      ctx.fillStyle = COLORS.LILYPAD_GREEN;
+      ctx.beginPath();
+      ctx.arc(x + 24 * SCALE, y + 12 * SCALE, 20 * SCALE, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = COLORS.LILYPAD_DARK;
+      ctx.beginPath();
+      ctx.arc(x + 24 * SCALE, y + 12 * SCALE, 14 * SCALE, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = COLORS.DARK_BLUE;
+      ctx.beginPath();
+      ctx.arc(x + 24 * SCALE, y + 12 * SCALE, 8 * SCALE, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // ========================================
+    // SPRITE DRAWING API (for game logic)
+    // ========================================
+
+    // Sprite collections for external use
+    window.FroggerSprites = {
+      // Configuration
+      SCALE,
+      TILE_SIZE,
+      CANVAS_WIDTH,
+      CANVAS_HEIGHT,
+      COLORS,
+      LANES,
+
+      // Frog sprites
+      frog: {
+        idle: FROG_IDLE,
+        hop1: FROG_HOP_1,
+        hop2: FROG_HOP_2
+      },
+
+      // Car sprites
+      cars: {
+        red: CAR_RED_SPRITE,
+        yellow: CAR_YELLOW_SPRITE,
+        pink: CAR_PINK_SPRITE,
+        blue: CAR_BLUE_SPRITE,
+        orange: CAR_ORANGE_SPRITE
+      },
+
+      // Truck sprite
+      truck: TRUCK_SPRITE,
+
+      // Log sprites
+      logs: {
+        small: LOG_SMALL,
+        medium: LOG_MEDIUM,
+        large: LOG_LARGE
+      },
+
+      // Turtle sprites
+      turtles: {
+        normal: TURTLE_SPRITE,
+        diving1: TURTLE_DIVING_1,
+        diving2: TURTLE_DIVING_2,
+        submerged: TURTLE_SUBMERGED
+      },
+
+      // Rendering functions
+      drawSprite,
+      drawBackground,
+      drawPixel,
+
+      // Draw frog at position
+      drawFrog(x, y, frame = 'idle', flipX = false) {
+        const sprite = this.frog[frame] || this.frog.idle;
+        drawSprite(sprite, x, y, flipX);
+      },
+
+      // Draw car at position
+      drawCar(x, y, type = 'red', flipX = false) {
+        const sprite = this.cars[type] || this.cars.red;
+        drawSprite(sprite, x, y, flipX);
+      },
+
+      // Draw truck at position
+      drawTruck(x, y, flipX = false) {
+        drawSprite(this.truck, x, y, flipX);
+      },
+
+      // Draw log at position
+      drawLog(x, y, size = 'medium') {
+        const sprite = this.logs[size] || this.logs.medium;
+        drawSprite(sprite, x, y);
+      },
+
+      // Draw turtle group at position
+      drawTurtle(x, y, frame = 'normal') {
+        const sprite = this.turtles[frame] || this.turtles.normal;
+        drawSprite(sprite, x, y);
+      },
+
+      // Clear canvas
+      clear() {
+        ctx.fillStyle = COLORS.BLACK;
+        ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+      },
+
+      // Get canvas context for advanced rendering
+      getContext() {
+        return ctx;
+      }
+    };
+
+    // Initial render of background
+    drawBackground();
+
+    // Demo: Draw sample sprites to verify rendering
+    // (This will be removed in future stories when game logic is added)
+    function renderDemo() {
+      drawBackground();
+
+      // Draw frog in start position
+      window.FroggerSprites.drawFrog(104, 208, 'idle');
+
+      // Draw some cars on the road
+      window.FroggerSprites.drawCar(20, 128, 'red');
+      window.FroggerSprites.drawCar(80, 128, 'yellow', true);
+      window.FroggerSprites.drawCar(40, 144, 'pink');
+      window.FroggerSprites.drawCar(120, 160, 'blue');
+      window.FroggerSprites.drawCar(60, 176, 'orange', true);
+
+      // Draw truck
+      window.FroggerSprites.drawTruck(100, 192);
+
+      // Draw logs on river
+      window.FroggerSprites.drawLog(10, 48, 'large');
+      window.FroggerSprites.drawLog(140, 64, 'medium');
+      window.FroggerSprites.drawLog(60, 80, 'small');
+
+      // Draw turtles
+      window.FroggerSprites.drawTurtle(20, 96, 'normal');
+      window.FroggerSprites.drawTurtle(80, 96, 'diving1');
+      window.FroggerSprites.drawTurtle(140, 96, 'diving2');
+    }
+
+    // Run demo when page loads (for testing)
+    renderDemo();
+
+    // Show game area in demo mode when controller connects
+    function showGameArea() {
+      connectionScreen.style.display = 'none';
+      gameArea.classList.add('visible');
+      renderDemo();
+    }
+
+    // Export showGameArea for external use
+    window.showGameArea = showGameArea;
   </script>
 </body>
 </html>

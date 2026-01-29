@@ -729,6 +729,92 @@
       [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _]
     ];
 
+    // DEATH ANIMATION SPRITES (skull/explosion effect)
+    // Note: CW already defined above as CAR_WHITE
+    const DR = COLORS.CAR_RED;  // Death red
+
+    // Death frame 1 - initial impact flash
+    const DEATH_FRAME_1 = [
+      [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _],
+      [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _],
+      [_, _, _, _, CW, _, _, _, _, _, _, CW, _, _, _, _],
+      [_, _, _, _, _, CW, _, _, _, _, CW, _, _, _, _, _],
+      [_, _, _, _, _, _, CW, CW, CW, CW, _, _, _, _, _, _],
+      [_, _, _, _, _, CW, DR, DR, DR, DR, CW, _, _, _, _, _],
+      [_, _, _, _, CW, DR, CW, DR, DR, CW, DR, CW, _, _, _, _],
+      [_, _, _, _, CW, DR, DR, DR, DR, DR, DR, CW, _, _, _, _],
+      [_, _, _, _, CW, DR, DR, DR, DR, DR, DR, CW, _, _, _, _],
+      [_, _, _, _, CW, DR, CW, CW, CW, CW, DR, CW, _, _, _, _],
+      [_, _, _, _, _, CW, DR, DR, DR, DR, CW, _, _, _, _, _],
+      [_, _, _, _, _, _, CW, CW, CW, CW, _, _, _, _, _, _],
+      [_, _, _, _, _, CW, _, _, _, _, CW, _, _, _, _, _],
+      [_, _, _, _, CW, _, _, _, _, _, _, CW, _, _, _, _],
+      [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _],
+      [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _]
+    ];
+
+    // Death frame 2 - expanding skull
+    const DEATH_FRAME_2 = [
+      [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _],
+      [_, _, _, CW, _, _, _, _, _, _, _, _, CW, _, _, _],
+      [_, _, _, _, CW, _, _, _, _, _, _, CW, _, _, _, _],
+      [_, _, _, _, _, CW, CW, CW, CW, CW, CW, _, _, _, _, _],
+      [_, _, _, _, CW, DR, DR, DR, DR, DR, DR, CW, _, _, _, _],
+      [_, _, _, CW, DR, CW, CW, DR, DR, CW, CW, DR, CW, _, _, _],
+      [_, _, _, CW, DR, CW, CW, DR, DR, CW, CW, DR, CW, _, _, _],
+      [_, _, _, CW, DR, DR, DR, DR, DR, DR, DR, DR, CW, _, _, _],
+      [_, _, _, CW, DR, DR, DR, DR, DR, DR, DR, DR, CW, _, _, _],
+      [_, _, _, CW, DR, DR, CW, CW, CW, CW, DR, DR, CW, _, _, _],
+      [_, _, _, _, CW, DR, DR, DR, DR, DR, DR, CW, _, _, _, _],
+      [_, _, _, _, _, CW, CW, CW, CW, CW, CW, _, _, _, _, _],
+      [_, _, _, _, CW, _, _, _, _, _, _, CW, _, _, _, _],
+      [_, _, _, CW, _, _, _, _, _, _, _, _, CW, _, _, _],
+      [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _],
+      [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _]
+    ];
+
+    // Death frame 3 - fading skull
+    const DEATH_FRAME_3 = [
+      [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _],
+      [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _],
+      [_, _, _, _, _, CW, _, _, _, _, CW, _, _, _, _, _],
+      [_, _, _, _, _, _, CW, CW, CW, CW, _, _, _, _, _, _],
+      [_, _, _, _, _, CW, DR, DR, DR, DR, CW, _, _, _, _, _],
+      [_, _, _, _, CW, DR, CW, DR, DR, CW, DR, CW, _, _, _, _],
+      [_, _, _, _, CW, DR, CW, DR, DR, CW, DR, CW, _, _, _, _],
+      [_, _, _, _, CW, DR, DR, DR, DR, DR, DR, CW, _, _, _, _],
+      [_, _, _, _, CW, DR, DR, DR, DR, DR, DR, CW, _, _, _, _],
+      [_, _, _, _, CW, DR, CW, CW, CW, CW, DR, CW, _, _, _, _],
+      [_, _, _, _, _, CW, DR, DR, DR, DR, CW, _, _, _, _, _],
+      [_, _, _, _, _, _, CW, CW, CW, CW, _, _, _, _, _, _],
+      [_, _, _, _, _, CW, _, _, _, _, CW, _, _, _, _, _],
+      [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _],
+      [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _],
+      [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _]
+    ];
+
+    // Death frame 4 - disappearing
+    const DEATH_FRAME_4 = [
+      [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _],
+      [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _],
+      [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _],
+      [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _],
+      [_, _, _, _, _, _, CW, _, _, CW, _, _, _, _, _, _],
+      [_, _, _, _, _, _, _, CW, CW, _, _, _, _, _, _, _],
+      [_, _, _, _, _, _, CW, _, _, CW, _, _, _, _, _, _],
+      [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _],
+      [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _],
+      [_, _, _, _, _, _, CW, _, _, CW, _, _, _, _, _, _],
+      [_, _, _, _, _, _, _, CW, CW, _, _, _, _, _, _, _],
+      [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _],
+      [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _],
+      [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _],
+      [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _],
+      [_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _]
+    ];
+
+    const DEATH_SPRITES = [DEATH_FRAME_1, DEATH_FRAME_2, DEATH_FRAME_3, DEATH_FRAME_4];
+
     // ========================================
     // GAME RENDERING FUNCTIONS
     // ========================================
@@ -894,6 +980,44 @@
         drawSprite(sprite, x, y);
       },
 
+      // Draw death animation frame
+      drawDeath(x, y, frameIndex) {
+        const frame = Math.min(frameIndex, DEATH_SPRITES.length - 1);
+        const sprite = DEATH_SPRITES[frame];
+        drawSprite(sprite, x, y);
+      },
+
+      // Draw a life indicator (small frog icon)
+      drawLifeIcon(x, y) {
+        // Small 8x8 frog icon for lives display
+        const smallFrog = [
+          [_, FG, FG, _, _, FG, FG, _],
+          [FG, FE, FE, FG, FG, FE, FE, FG],
+          [_, FG, FG, FG, FG, FG, FG, _],
+          [FG, FG, FG, FG, FG, FG, FG, FG],
+          [_, FG, FG, FG, FG, FG, FG, _],
+          [FG, _, FG, FG, FG, FG, _, FG],
+          [FG, _, _, FG, FG, _, _, FG],
+          [_, _, _, _, _, _, _, _]
+        ];
+
+        // Draw at half scale for compact display
+        for (let row = 0; row < smallFrog.length; row++) {
+          for (let col = 0; col < smallFrog[0].length; col++) {
+            const color = smallFrog[row][col];
+            if (color !== null) {
+              ctx.fillStyle = color;
+              ctx.fillRect(
+                x * SCALE + col * SCALE,
+                y * SCALE + row * SCALE,
+                SCALE,
+                SCALE
+              );
+            }
+          }
+        }
+      },
+
       // Clear canvas
       clear() {
         ctx.fillStyle = COLORS.BLACK;
@@ -916,6 +1040,20 @@
     // Grid-based position system (in original 16px tile units)
     const GRID_COLS = 14;  // 224 / 16 = 14 columns
     const GRID_ROWS = 16;  // 256 / 16 = 16 rows
+
+    // Game state - Lives system
+    const gameState = {
+      lives: 3,
+      maxLives: 3,
+      isGameOver: false,
+      isDying: false,
+      deathTimer: 0,
+      deathCause: null
+    };
+
+    // Death animation configuration
+    const DEATH_ANIMATION_DURATION = 800; // ms
+    const DEATH_FRAMES = 4; // Number of death animation frames
 
     // Frog state
     const frog = {
@@ -1105,6 +1243,41 @@
       }
     }
 
+    // Draw lives display in header
+    function drawLivesDisplay() {
+      const sprites = window.FroggerSprites;
+
+      // Draw lives label
+      ctx.fillStyle = COLORS.UI_WHITE;
+      ctx.font = `${8 * SCALE}px "Courier New", monospace`;
+      ctx.fillText('LIVES', 4 * SCALE, 12 * SCALE);
+
+      // Draw life icons
+      for (let i = 0; i < gameState.lives; i++) {
+        sprites.drawLifeIcon(40 + i * 10, 2);
+      }
+    }
+
+    // Draw game over screen
+    function drawGameOver() {
+      // Semi-transparent overlay
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
+      ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+
+      // Game Over text
+      ctx.fillStyle = COLORS.CAR_RED;
+      ctx.font = `bold ${16 * SCALE}px "Courier New", monospace`;
+      ctx.textAlign = 'center';
+      ctx.fillText('GAME OVER', CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 - 20 * SCALE);
+
+      // Instructions
+      ctx.fillStyle = COLORS.UI_WHITE;
+      ctx.font = `${8 * SCALE}px "Courier New", monospace`;
+      ctx.fillText('Press any direction to restart', CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 + 20 * SCALE);
+
+      ctx.textAlign = 'left'; // Reset text alignment
+    }
+
     // Main render function
     function render() {
       const sprites = window.FroggerSprites;
@@ -1118,8 +1291,23 @@
       // Draw vehicles (road hazards)
       drawVehicles();
 
-      // Draw frog (on top of everything)
-      drawFrogWithDirection();
+      // Draw frog or death animation
+      if (gameState.isDying) {
+        // Draw death animation
+        const frameIndex = Math.floor(gameState.deathTimer / (DEATH_ANIMATION_DURATION / DEATH_FRAMES));
+        sprites.drawDeath(frog.x, frog.y, frameIndex);
+      } else if (!gameState.isGameOver) {
+        // Draw frog (on top of everything)
+        drawFrogWithDirection();
+      }
+
+      // Draw lives display
+      drawLivesDisplay();
+
+      // Draw game over overlay if game is over
+      if (gameState.isGameOver) {
+        drawGameOver();
+      }
     }
 
     // Game loop
@@ -1141,9 +1329,23 @@
       // Update frog position when riding a platform
       updateFrogOnPlatform(deltaTime);
 
-      // Check for drowning
-      if (checkDrowning()) {
+      // Check for drowning (only if not already dying)
+      if (!gameState.isDying && checkDrowning()) {
         handleFrogDeath('drowned');
+      }
+
+      // Check for vehicle collision (only if not already dying)
+      if (!gameState.isDying && checkVehicleCollision()) {
+        handleFrogDeath('hit');
+      }
+
+      // Update death animation
+      if (gameState.isDying) {
+        gameState.deathTimer += deltaTime;
+        if (gameState.deathTimer >= DEATH_ANIMATION_DURATION) {
+          // Death animation complete
+          finishDeath();
+        }
       }
 
       // Render
@@ -1158,11 +1360,20 @@
       if (gameRunning) return;
 
       gameRunning = true;
+      resetGameState(); // Reset lives and game over state
       resetFrog();
       initializeVehicles(); // Initialize road hazards
       initializeRiverPlatforms(); // Initialize river platforms
       lastFrameTime = 0;
       requestAnimationFrame(gameLoop);
+    }
+
+    // Restart game after game over
+    function restartGame() {
+      resetGameState();
+      resetFrog();
+      initializeVehicles();
+      initializeRiverPlatforms();
     }
 
     // Stop the game
@@ -1177,6 +1388,16 @@
     // Handle direction input (from controller or keyboard)
     function handleDirectionInput(direction) {
       if (!gameRunning) return;
+
+      // If game over, restart on any input
+      if (gameState.isGameOver) {
+        restartGame();
+        return;
+      }
+
+      // Don't move while dying
+      if (gameState.isDying) return;
+
       moveFrog(direction);
     }
 
@@ -1714,8 +1935,8 @@
 
     // Update frog position when riding platform
     function updateFrogOnPlatform(deltaTime) {
-      // Don't move frog with platform during hop animation
-      if (frog.isHopping) {
+      // Don't move frog with platform during hop animation or death
+      if (frog.isHopping || gameState.isDying) {
         ridingPlatform = null;
         return;
       }
@@ -1751,12 +1972,82 @@
       }
     }
 
-    // Handle frog death (drowning, carried off, etc.)
+    // Check for collision with vehicles
+    function checkVehicleCollision() {
+      // Only check when frog is in road area (rows 8-12) and not hopping
+      if (frog.isHopping) return false;
+      if (frog.gridY < 8 || frog.gridY > 12) return false;
+
+      // Frog collision box (slightly inset for fairness)
+      const frogLeft = frog.x + 3;
+      const frogRight = frog.x + 13;
+      const frogTop = frog.y + 3;
+      const frogBottom = frog.y + 13;
+
+      for (const vehicle of vehicles) {
+        // Vehicle collision box
+        const vehicleLeft = vehicle.x + 2;
+        const vehicleRight = vehicle.x + vehicle.width - 2;
+        const vehicleTop = vehicle.y + 3;
+        const vehicleBottom = vehicle.y + 13;
+
+        // Check if frog is in the same row as vehicle
+        const vehicleRow = Math.floor(vehicle.y / 16);
+        if (vehicleRow !== frog.gridY) continue;
+
+        // Check AABB collision
+        if (frogRight > vehicleLeft &&
+            frogLeft < vehicleRight &&
+            frogBottom > vehicleTop &&
+            frogTop < vehicleBottom) {
+          return true;
+        }
+      }
+
+      return false;
+    }
+
+    // Handle frog death (drowning, carried off, hit by car)
     function handleFrogDeath(cause) {
+      // Don't die again if already dying
+      if (gameState.isDying || gameState.isGameOver) return;
+
       console.log('Frog died:', cause);
-      // For now, just reset the frog
-      // Future: add death animation, lives system, etc.
-      resetFrog();
+
+      // Start death animation
+      gameState.isDying = true;
+      gameState.deathTimer = 0;
+      gameState.deathCause = cause;
+
+      // Lock frog movement
+      frog.canMove = false;
+      frog.isHopping = false;
+    }
+
+    // Finish death sequence after animation
+    function finishDeath() {
+      gameState.isDying = false;
+      gameState.deathTimer = 0;
+      gameState.lives--;
+
+      if (gameState.lives <= 0) {
+        // Game over
+        gameState.isGameOver = true;
+        gameState.lives = 0;
+        console.log('Game Over!');
+      } else {
+        // Respawn frog
+        resetFrog();
+      }
+    }
+
+    // Reset game state for new game
+    function resetGameState() {
+      gameState.lives = gameState.maxLives;
+      gameState.isGameOver = false;
+      gameState.isDying = false;
+      gameState.deathTimer = 0;
+      gameState.deathCause = null;
     }
 
     // Export river functions
@@ -1766,6 +2057,11 @@
     window.initializeRiverPlatforms = initializeRiverPlatforms;
     window.getFrogPlatform = getFrogPlatform;
     window.checkDrowning = checkDrowning;
+
+    // Export collision and lives functions
+    window.checkVehicleCollision = checkVehicleCollision;
+    window.gameState = gameState;
+    window.restartGame = restartGame;
   </script>
 </body>
 </html>

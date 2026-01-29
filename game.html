@@ -1112,7 +1112,10 @@
       // Draw background
       sprites.drawBackground();
 
-      // Draw frog
+      // Draw vehicles (road hazards)
+      drawVehicles();
+
+      // Draw frog (on top of everything)
       drawFrogWithDirection();
     }
 
@@ -1125,6 +1128,9 @@
 
       // Update animations
       updateFrogAnimation(deltaTime);
+
+      // Update vehicles
+      updateVehicles(deltaTime);
 
       // Render
       render();
@@ -1139,6 +1145,7 @@
 
       gameRunning = true;
       resetFrog();
+      initializeVehicles(); // Initialize road hazards
       lastFrameTime = 0;
       requestAnimationFrame(gameLoop);
     }
@@ -1245,6 +1252,179 @@
       showGameArea();
       startGame();
     };
+
+    // ========================================
+    // ROAD HAZARDS - VEHICLES SYSTEM
+    // ========================================
+
+    // Lane configuration for road hazards (rows 8-12 from top)
+    // Each lane has: speed (pixels/second), direction (-1=left, 1=right), vehicle types
+    const ROAD_LANE_CONFIG = [
+      { row: 12, speed: 40,  direction: -1, types: ['red'],              spawnInterval: 2500, minGap: 80  },  // Bottom lane - slow cars
+      { row: 11, speed: 60,  direction: 1,  types: ['yellow', 'orange'], spawnInterval: 2000, minGap: 100 },  // Racing cars
+      { row: 10, speed: 30,  direction: -1, types: ['truck'],            spawnInterval: 3500, minGap: 120 },  // Slow trucks
+      { row: 9,  speed: 70,  direction: 1,  types: ['pink', 'blue'],     spawnInterval: 1800, minGap: 90  },  // Fast lane
+      { row: 8,  speed: 50,  direction: -1, types: ['blue', 'red'],      spawnInterval: 2200, minGap: 85  }   // Top road lane
+    ];
+
+    // Vehicle state array
+    const vehicles = [];
+
+    // Vehicle class/structure
+    function createVehicle(laneIndex, x = null) {
+      const lane = ROAD_LANE_CONFIG[laneIndex];
+      const typeIndex = Math.floor(Math.random() * lane.types.length);
+      const type = lane.types[typeIndex];
+
+      // Determine vehicle width (trucks are wider)
+      const width = type === 'truck' ? 32 : 16;
+
+      // Default spawn position based on direction
+      // Vehicles spawn just off-screen
+      let startX;
+      if (x !== null) {
+        startX = x;
+      } else if (lane.direction === 1) {
+        // Moving right - spawn from left edge
+        startX = -width;
+      } else {
+        // Moving left - spawn from right edge
+        startX = 224; // Canvas width in original scale
+      }
+
+      return {
+        laneIndex,
+        type,
+        x: startX,
+        y: lane.row * 16, // Convert row to pixels (original scale)
+        width,
+        speed: lane.speed,
+        direction: lane.direction
+      };
+    }
+
+    // Spawn timers for each lane
+    const laneSpawnTimers = ROAD_LANE_CONFIG.map(() => 0);
+
+    // Initialize vehicles - spawn initial set across the road
+    function initializeVehicles() {
+      vehicles.length = 0; // Clear existing vehicles
+
+      // Spawn initial vehicles spread across each lane
+      ROAD_LANE_CONFIG.forEach((lane, laneIndex) => {
+        // Calculate how many vehicles to spawn based on lane width and gap
+        const laneWidth = 224;
+        const vehicleWidth = lane.types.includes('truck') ? 32 : 16;
+        const spacing = lane.minGap + vehicleWidth;
+
+        // Spawn 2-3 vehicles per lane, evenly distributed
+        const numVehicles = Math.floor(laneWidth / spacing);
+        for (let i = 0; i < Math.min(numVehicles, 3); i++) {
+          const offset = i * spacing + Math.random() * 40;
+          let x;
+          if (lane.direction === 1) {
+            x = offset;
+          } else {
+            x = laneWidth - offset - vehicleWidth;
+          }
+          vehicles.push(createVehicle(laneIndex, x));
+        }
+      });
+
+      // Reset spawn timers with staggered start
+      laneSpawnTimers.forEach((_, i) => {
+        laneSpawnTimers[i] = Math.random() * ROAD_LANE_CONFIG[i].spawnInterval;
+      });
+    }
+
+    // Update vehicle positions
+    function updateVehicles(deltaTime) {
+      const deltaSeconds = deltaTime / 1000;
+
+      // Update each vehicle position
+      vehicles.forEach(vehicle => {
+        vehicle.x += vehicle.speed * vehicle.direction * deltaSeconds;
+      });
+
+      // Remove vehicles that have left the screen and wrap around
+      for (let i = vehicles.length - 1; i >= 0; i--) {
+        const v = vehicles[i];
+
+        // Check if vehicle has completely left the screen
+        if (v.direction === 1 && v.x > 224 + 16) {
+          // Moving right - wrap to left
+          v.x = -v.width;
+        } else if (v.direction === -1 && v.x < -v.width - 16) {
+          // Moving left - wrap to right
+          v.x = 224;
+        }
+      }
+
+      // Spawn new vehicles based on timers
+      ROAD_LANE_CONFIG.forEach((lane, laneIndex) => {
+        laneSpawnTimers[laneIndex] -= deltaTime;
+
+        if (laneSpawnTimers[laneIndex] <= 0) {
+          // Check if we can spawn (ensure minimum gap from last vehicle in lane)
+          const laneVehicles = vehicles.filter(v => v.laneIndex === laneIndex);
+
+          let canSpawn = true;
+
+          if (laneVehicles.length > 0) {
+            // Find the vehicle closest to spawn point
+            let closestVehicle;
+            if (lane.direction === 1) {
+              // Spawning from left, check vehicles near left edge
+              closestVehicle = laneVehicles.reduce((closest, v) =>
+                v.x < closest.x ? v : closest, laneVehicles[0]);
+
+              // Only spawn if closest vehicle has moved far enough
+              if (closestVehicle.x < lane.minGap) {
+                canSpawn = false;
+              }
+            } else {
+              // Spawning from right, check vehicles near right edge
+              closestVehicle = laneVehicles.reduce((closest, v) =>
+                v.x > closest.x ? v : closest, laneVehicles[0]);
+
+              // Only spawn if closest vehicle has moved far enough
+              if (closestVehicle.x + closestVehicle.width > 224 - lane.minGap) {
+                canSpawn = false;
+              }
+            }
+          }
+
+          if (canSpawn && laneVehicles.length < 5) { // Max 5 vehicles per lane
+            vehicles.push(createVehicle(laneIndex));
+          }
+
+          // Reset timer with some randomness to prevent predictable patterns
+          const jitter = (Math.random() - 0.5) * lane.spawnInterval * 0.4;
+          laneSpawnTimers[laneIndex] = lane.spawnInterval + jitter;
+        }
+      });
+    }
+
+    // Draw all vehicles
+    function drawVehicles() {
+      const sprites = window.FroggerSprites;
+
+      vehicles.forEach(vehicle => {
+        const flipX = vehicle.direction === 1; // Flip when moving right
+
+        if (vehicle.type === 'truck') {
+          sprites.drawTruck(vehicle.x, vehicle.y, flipX);
+        } else {
+          sprites.drawCar(vehicle.x, vehicle.y, vehicle.type, flipX);
+        }
+      });
+    }
+
+    // Export vehicle functions
+    window.vehicles = vehicles;
+    window.updateVehicles = updateVehicles;
+    window.drawVehicles = drawVehicles;
+    window.initializeVehicles = initializeVehicles;
   </script>
 </body>
 </html>

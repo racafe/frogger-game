@@ -906,50 +906,345 @@
       }
     };
 
-    // Initial render of background
+    // Initial render of background (shown on connection screen)
     drawBackground();
 
-    // Demo: Draw sample sprites to verify rendering
-    // (This will be removed in future stories when game logic is added)
-    function renderDemo() {
-      drawBackground();
+    // ========================================
+    // GAME STATE & FROG MOVEMENT LOGIC
+    // ========================================
 
-      // Draw frog in start position
-      window.FroggerSprites.drawFrog(104, 208, 'idle');
+    // Grid-based position system (in original 16px tile units)
+    const GRID_COLS = 14;  // 224 / 16 = 14 columns
+    const GRID_ROWS = 16;  // 256 / 16 = 16 rows
 
-      // Draw some cars on the road
-      window.FroggerSprites.drawCar(20, 128, 'red');
-      window.FroggerSprites.drawCar(80, 128, 'yellow', true);
-      window.FroggerSprites.drawCar(40, 144, 'pink');
-      window.FroggerSprites.drawCar(120, 160, 'blue');
-      window.FroggerSprites.drawCar(60, 176, 'orange', true);
+    // Frog state
+    const frog = {
+      // Grid position (in tile units, 0-indexed)
+      gridX: 7,           // Start at center (column 7 of 14)
+      gridY: 13,          // Start zone (row 13)
 
-      // Draw truck
-      window.FroggerSprites.drawTruck(100, 192);
+      // Pixel position (for animation interpolation)
+      x: 7 * 16,          // Current pixel X (in original scale)
+      y: 13 * 16,         // Current pixel Y (in original scale)
 
-      // Draw logs on river
-      window.FroggerSprites.drawLog(10, 48, 'large');
-      window.FroggerSprites.drawLog(140, 64, 'medium');
-      window.FroggerSprites.drawLog(60, 80, 'small');
+      // Target position for hop animation
+      targetX: 7 * 16,
+      targetY: 13 * 16,
 
-      // Draw turtles
-      window.FroggerSprites.drawTurtle(20, 96, 'normal');
-      window.FroggerSprites.drawTurtle(80, 96, 'diving1');
-      window.FroggerSprites.drawTurtle(140, 96, 'diving2');
+      // Direction frog is facing: 'up', 'down', 'left', 'right'
+      facing: 'up',
+
+      // Animation state
+      isHopping: false,
+      hopProgress: 0,     // 0 to 1 during hop animation
+      hopFrame: 'idle',   // 'idle', 'hop1', 'hop2'
+
+      // Movement locked during hop
+      canMove: true
+    };
+
+    // Hop animation configuration
+    const HOP_DURATION_MS = 150;  // Duration of hop animation
+    const HOP_DISTANCE = 16;      // One tile (in original pixel units)
+
+    // Game boundaries (in grid units)
+    const BOUNDS = {
+      minX: 0,
+      maxX: GRID_COLS - 1,  // 13
+      minY: 1,              // Can't go into header (row 0)
+      maxY: 13              // Can't go below start zone
+    };
+
+    // Convert grid position to pixel position
+    function gridToPixel(gridPos) {
+      return gridPos * 16;
     }
 
-    // Run demo when page loads (for testing)
-    renderDemo();
+    // Move frog in a direction
+    function moveFrog(direction) {
+      if (!frog.canMove || frog.isHopping) {
+        return; // Ignore input while hopping
+      }
 
-    // Show game area in demo mode when controller connects
+      // Calculate new grid position
+      let newGridX = frog.gridX;
+      let newGridY = frog.gridY;
+
+      switch (direction) {
+        case 'up':
+          newGridY = frog.gridY - 1;
+          break;
+        case 'down':
+          newGridY = frog.gridY + 1;
+          break;
+        case 'left':
+          newGridX = frog.gridX - 1;
+          break;
+        case 'right':
+          newGridX = frog.gridX + 1;
+          break;
+      }
+
+      // Update facing direction regardless of whether move is valid
+      frog.facing = direction;
+
+      // Check boundaries
+      if (newGridX < BOUNDS.minX || newGridX > BOUNDS.maxX ||
+          newGridY < BOUNDS.minY || newGridY > BOUNDS.maxY) {
+        return; // Can't move outside boundaries
+      }
+
+      // Start hop animation
+      frog.gridX = newGridX;
+      frog.gridY = newGridY;
+      frog.targetX = gridToPixel(newGridX);
+      frog.targetY = gridToPixel(newGridY);
+      frog.isHopping = true;
+      frog.hopProgress = 0;
+      frog.canMove = false;
+
+      // Hop animation will be handled in game loop
+    }
+
+    // Reset frog to starting position
+    function resetFrog() {
+      frog.gridX = 7;
+      frog.gridY = 13;
+      frog.x = gridToPixel(frog.gridX);
+      frog.y = gridToPixel(frog.gridY);
+      frog.targetX = frog.x;
+      frog.targetY = frog.y;
+      frog.facing = 'up';
+      frog.isHopping = false;
+      frog.hopProgress = 0;
+      frog.hopFrame = 'idle';
+      frog.canMove = true;
+    }
+
+    // ========================================
+    // GAME LOOP & ANIMATION
+    // ========================================
+
+    let lastFrameTime = 0;
+    let gameRunning = false;
+
+    // Update frog hop animation
+    function updateFrogAnimation(deltaTime) {
+      if (!frog.isHopping) return;
+
+      // Update hop progress
+      frog.hopProgress += deltaTime / HOP_DURATION_MS;
+
+      if (frog.hopProgress >= 1) {
+        // Hop complete
+        frog.hopProgress = 1;
+        frog.x = frog.targetX;
+        frog.y = frog.targetY;
+        frog.isHopping = false;
+        frog.hopFrame = 'idle';
+        frog.canMove = true;
+      } else {
+        // Interpolate position with easing (ease-out)
+        const easeProgress = 1 - Math.pow(1 - frog.hopProgress, 2);
+
+        const startX = frog.targetX - (frog.facing === 'right' ? HOP_DISTANCE : (frog.facing === 'left' ? -HOP_DISTANCE : 0));
+        const startY = frog.targetY - (frog.facing === 'down' ? HOP_DISTANCE : (frog.facing === 'up' ? -HOP_DISTANCE : 0));
+
+        frog.x = startX + (frog.targetX - startX) * easeProgress;
+        frog.y = startY + (frog.targetY - startY) * easeProgress;
+
+        // Update animation frame based on progress
+        if (frog.hopProgress < 0.5) {
+          frog.hopFrame = 'hop1';
+        } else {
+          frog.hopFrame = 'hop2';
+        }
+      }
+    }
+
+    // Draw frog with rotation based on facing direction
+    function drawFrogWithDirection() {
+      const sprites = window.FroggerSprites;
+
+      // Get the appropriate sprite based on animation frame
+      const spriteFrame = frog.hopFrame === 'hop1' ? 'hop1' :
+                          frog.hopFrame === 'hop2' ? 'hop2' : 'idle';
+
+      // Determine if we need to flip horizontally
+      const flipX = frog.facing === 'left';
+
+      // For up/down, use rotation via canvas transform
+      // For left/right, use horizontal flip
+      if (frog.facing === 'up' || frog.facing === 'down') {
+        // Save canvas state
+        ctx.save();
+
+        // Calculate center of sprite for rotation
+        const centerX = frog.x * SCALE + 8 * SCALE;
+        const centerY = frog.y * SCALE + 8 * SCALE;
+
+        // Move to center, rotate, move back
+        ctx.translate(centerX, centerY);
+
+        if (frog.facing === 'down') {
+          ctx.rotate(Math.PI); // 180 degrees
+        }
+        // 'up' is default orientation (0 degrees)
+
+        ctx.translate(-centerX, -centerY);
+
+        // Draw sprite
+        sprites.drawFrog(frog.x, frog.y, spriteFrame, false);
+
+        // Restore canvas state
+        ctx.restore();
+      } else {
+        // Left/right - use flipX for horizontal flip
+        // Right is the flipped version, left is normal
+        sprites.drawFrog(frog.x, frog.y, spriteFrame, frog.facing === 'right');
+      }
+    }
+
+    // Main render function
+    function render() {
+      const sprites = window.FroggerSprites;
+
+      // Draw background
+      sprites.drawBackground();
+
+      // Draw frog
+      drawFrogWithDirection();
+    }
+
+    // Game loop
+    function gameLoop(currentTime) {
+      if (!gameRunning) return;
+
+      const deltaTime = lastFrameTime ? currentTime - lastFrameTime : 16;
+      lastFrameTime = currentTime;
+
+      // Update animations
+      updateFrogAnimation(deltaTime);
+
+      // Render
+      render();
+
+      // Continue loop
+      requestAnimationFrame(gameLoop);
+    }
+
+    // Start the game
+    function startGame() {
+      if (gameRunning) return;
+
+      gameRunning = true;
+      resetFrog();
+      lastFrameTime = 0;
+      requestAnimationFrame(gameLoop);
+    }
+
+    // Stop the game
+    function stopGame() {
+      gameRunning = false;
+    }
+
+    // ========================================
+    // INPUT HANDLING
+    // ========================================
+
+    // Handle direction input (from controller or keyboard)
+    function handleDirectionInput(direction) {
+      if (!gameRunning) return;
+      moveFrog(direction);
+    }
+
+    // Keyboard controls for testing
+    document.addEventListener('keydown', (e) => {
+      // Only handle if game area is visible
+      if (!gameArea.classList.contains('visible')) return;
+
+      switch (e.key) {
+        case 'ArrowUp':
+        case 'w':
+        case 'W':
+          e.preventDefault();
+          handleDirectionInput('up');
+          break;
+        case 'ArrowDown':
+        case 's':
+        case 'S':
+          e.preventDefault();
+          handleDirectionInput('down');
+          break;
+        case 'ArrowLeft':
+        case 'a':
+        case 'A':
+          e.preventDefault();
+          handleDirectionInput('left');
+          break;
+        case 'ArrowRight':
+        case 'd':
+        case 'D':
+          e.preventDefault();
+          handleDirectionInput('right');
+          break;
+      }
+    });
+
+    // ========================================
+    // WEBSOCKET MESSAGE HANDLING (Updated)
+    // ========================================
+
+    // Updated handleMessage to process direction commands
+    const originalHandleMessage = handleMessage;
+    handleMessage = function(message) {
+      switch (message.type) {
+        case 'direction':
+          // Process direction from controller
+          if (message.data && message.data.direction) {
+            handleDirectionInput(message.data.direction);
+          }
+          break;
+
+        case 'player_joined':
+          // When player joins, transition to game
+          playerConnected = true;
+          setStatus('Controller connected!', true);
+
+          // Short delay then start game
+          setTimeout(() => {
+            showGameArea();
+            startGame();
+          }, 1000);
+          break;
+
+        default:
+          // Handle other messages with original handler
+          originalHandleMessage(message);
+          break;
+      }
+    };
+
+    // Show game area and start game
     function showGameArea() {
       connectionScreen.style.display = 'none';
       gameArea.classList.add('visible');
-      renderDemo();
     }
 
-    // Export showGameArea for external use
+    // Export functions for external use
     window.showGameArea = showGameArea;
+    window.startGame = startGame;
+    window.stopGame = stopGame;
+    window.moveFrog = moveFrog;
+    window.resetFrog = resetFrog;
+    window.handleDirectionInput = handleDirectionInput;
+
+    // Debug: Allow starting game from console for testing
+    // Usage: window.debugStartGame()
+    window.debugStartGame = function() {
+      showGameArea();
+      startGame();
+    };
   </script>
 </body>
 </html>

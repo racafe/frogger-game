@@ -1112,6 +1112,9 @@
       // Draw background
       sprites.drawBackground();
 
+      // Draw river platforms (logs and turtles)
+      drawRiverPlatforms();
+
       // Draw vehicles (road hazards)
       drawVehicles();
 
@@ -1132,6 +1135,17 @@
       // Update vehicles
       updateVehicles(deltaTime);
 
+      // Update river platforms
+      updateRiverPlatforms(deltaTime);
+
+      // Update frog position when riding a platform
+      updateFrogOnPlatform(deltaTime);
+
+      // Check for drowning
+      if (checkDrowning()) {
+        handleFrogDeath('drowned');
+      }
+
       // Render
       render();
 
@@ -1146,6 +1160,7 @@
       gameRunning = true;
       resetFrog();
       initializeVehicles(); // Initialize road hazards
+      initializeRiverPlatforms(); // Initialize river platforms
       lastFrameTime = 0;
       requestAnimationFrame(gameLoop);
     }
@@ -1425,6 +1440,332 @@
     window.updateVehicles = updateVehicles;
     window.drawVehicles = drawVehicles;
     window.initializeVehicles = initializeVehicles;
+
+    // ========================================
+    // RIVER MECHANICS - LOGS AND TURTLES
+    // ========================================
+
+    // River lane configuration (rows 2-6 from top)
+    // Each lane has: speed (pixels/second), direction (-1=left, 1=right), platform types
+    const RIVER_LANE_CONFIG = [
+      { row: 2, speed: 35, direction: 1,  types: ['log_medium', 'log_large'],  spawnInterval: 3000, minGap: 60  },  // Top river lane - logs moving right
+      { row: 3, speed: 50, direction: -1, types: ['turtle_group'],             spawnInterval: 2500, minGap: 70, canDive: true },  // Turtles moving left (can dive)
+      { row: 4, speed: 45, direction: 1,  types: ['log_small', 'log_medium'],  spawnInterval: 2200, minGap: 50  },  // Logs moving right
+      { row: 5, speed: 40, direction: -1, types: ['turtle_group'],             spawnInterval: 2800, minGap: 65  },  // Turtles moving left (no dive)
+      { row: 6, speed: 55, direction: 1,  types: ['log_large'],                spawnInterval: 3500, minGap: 80  }   // Bottom river lane - long logs
+    ];
+
+    // River platform state array
+    const riverPlatforms = [];
+
+    // Turtle dive animation timing (in ms)
+    const TURTLE_DIVE_CYCLE = 5000;    // Full cycle duration
+    const TURTLE_SURFACE_TIME = 3500;  // Time turtles stay surfaced
+    const TURTLE_DIVE_TIME = 1500;     // Time underwater (cycle - surface)
+
+    // Create a river platform (log or turtle group)
+    function createRiverPlatform(laneIndex, x = null) {
+      const lane = RIVER_LANE_CONFIG[laneIndex];
+      const typeIndex = Math.floor(Math.random() * lane.types.length);
+      const type = lane.types[typeIndex];
+
+      // Determine platform dimensions
+      let width;
+      if (type === 'log_small') {
+        width = 32;  // 2 tiles
+      } else if (type === 'log_medium') {
+        width = 48;  // 3 tiles
+      } else if (type === 'log_large') {
+        width = 64;  // 4 tiles
+      } else if (type === 'turtle_group') {
+        width = 48;  // 3 turtles (16px each)
+      }
+
+      // Default spawn position based on direction
+      let startX;
+      if (x !== null) {
+        startX = x;
+      } else if (lane.direction === 1) {
+        // Moving right - spawn from left edge
+        startX = -width;
+      } else {
+        // Moving left - spawn from right edge
+        startX = 224;
+      }
+
+      // Turtle dive state
+      let diveState = 'surfaced'; // 'surfaced', 'diving1', 'diving2', 'submerged'
+      let diveTimer = lane.canDive ? Math.random() * TURTLE_DIVE_CYCLE : 0; // Stagger initial dive times
+
+      return {
+        laneIndex,
+        type,
+        x: startX,
+        y: lane.row * 16,
+        width,
+        speed: lane.speed,
+        direction: lane.direction,
+        canDive: lane.canDive || false,
+        diveState,
+        diveTimer
+      };
+    }
+
+    // Spawn timers for each river lane
+    const riverSpawnTimers = RIVER_LANE_CONFIG.map(() => 0);
+
+    // Initialize river platforms
+    function initializeRiverPlatforms() {
+      riverPlatforms.length = 0;
+
+      // Spawn initial platforms spread across each lane
+      RIVER_LANE_CONFIG.forEach((lane, laneIndex) => {
+        const laneWidth = 224;
+        let avgWidth;
+        if (lane.types.includes('log_large')) avgWidth = 64;
+        else if (lane.types.includes('log_medium')) avgWidth = 48;
+        else if (lane.types.includes('turtle_group')) avgWidth = 48;
+        else avgWidth = 32;
+
+        const spacing = lane.minGap + avgWidth;
+        const numPlatforms = Math.floor(laneWidth / spacing);
+
+        for (let i = 0; i < Math.min(numPlatforms, 3); i++) {
+          const offset = i * spacing + Math.random() * 30;
+          let x;
+          if (lane.direction === 1) {
+            x = offset;
+          } else {
+            x = laneWidth - offset - avgWidth;
+          }
+          riverPlatforms.push(createRiverPlatform(laneIndex, x));
+        }
+      });
+
+      // Reset spawn timers
+      riverSpawnTimers.forEach((_, i) => {
+        riverSpawnTimers[i] = Math.random() * RIVER_LANE_CONFIG[i].spawnInterval;
+      });
+    }
+
+    // Update turtle dive animation
+    function updateTurtleDiveState(platform, deltaTime) {
+      if (!platform.canDive || !platform.type.startsWith('turtle')) return;
+
+      platform.diveTimer += deltaTime;
+
+      // Calculate position in dive cycle
+      const cyclePosition = platform.diveTimer % TURTLE_DIVE_CYCLE;
+
+      if (cyclePosition < TURTLE_SURFACE_TIME * 0.9) {
+        platform.diveState = 'surfaced';
+      } else if (cyclePosition < TURTLE_SURFACE_TIME) {
+        platform.diveState = 'diving1'; // Warning - about to dive
+      } else if (cyclePosition < TURTLE_SURFACE_TIME + TURTLE_DIVE_TIME * 0.3) {
+        platform.diveState = 'diving2'; // Partially submerged
+      } else if (cyclePosition < TURTLE_SURFACE_TIME + TURTLE_DIVE_TIME * 0.7) {
+        platform.diveState = 'submerged'; // Fully underwater - NOT SAFE
+      } else {
+        platform.diveState = 'diving2'; // Coming back up
+      }
+    }
+
+    // Update river platform positions
+    function updateRiverPlatforms(deltaTime) {
+      const deltaSeconds = deltaTime / 1000;
+
+      // Update each platform position and dive state
+      riverPlatforms.forEach(platform => {
+        platform.x += platform.speed * platform.direction * deltaSeconds;
+
+        // Update turtle dive animation
+        updateTurtleDiveState(platform, deltaTime);
+      });
+
+      // Wrap platforms around screen
+      for (let i = riverPlatforms.length - 1; i >= 0; i--) {
+        const p = riverPlatforms[i];
+
+        if (p.direction === 1 && p.x > 224 + 16) {
+          p.x = -p.width;
+        } else if (p.direction === -1 && p.x < -p.width - 16) {
+          p.x = 224;
+        }
+      }
+
+      // Spawn new platforms
+      RIVER_LANE_CONFIG.forEach((lane, laneIndex) => {
+        riverSpawnTimers[laneIndex] -= deltaTime;
+
+        if (riverSpawnTimers[laneIndex] <= 0) {
+          const lanePlatforms = riverPlatforms.filter(p => p.laneIndex === laneIndex);
+
+          let canSpawn = true;
+
+          if (lanePlatforms.length > 0) {
+            let closestPlatform;
+            if (lane.direction === 1) {
+              closestPlatform = lanePlatforms.reduce((closest, p) =>
+                p.x < closest.x ? p : closest, lanePlatforms[0]);
+
+              if (closestPlatform.x < lane.minGap) {
+                canSpawn = false;
+              }
+            } else {
+              closestPlatform = lanePlatforms.reduce((closest, p) =>
+                p.x > closest.x ? p : closest, lanePlatforms[0]);
+
+              if (closestPlatform.x + closestPlatform.width > 224 - lane.minGap) {
+                canSpawn = false;
+              }
+            }
+          }
+
+          if (canSpawn && lanePlatforms.length < 4) {
+            riverPlatforms.push(createRiverPlatform(laneIndex));
+          }
+
+          const jitter = (Math.random() - 0.5) * lane.spawnInterval * 0.4;
+          riverSpawnTimers[laneIndex] = lane.spawnInterval + jitter;
+        }
+      });
+    }
+
+    // Draw all river platforms
+    function drawRiverPlatforms() {
+      const sprites = window.FroggerSprites;
+
+      riverPlatforms.forEach(platform => {
+        if (platform.type === 'turtle_group') {
+          // Map dive state to sprite frame
+          let frame = 'normal';
+          if (platform.diveState === 'diving1') frame = 'diving1';
+          else if (platform.diveState === 'diving2') frame = 'diving2';
+          else if (platform.diveState === 'submerged') frame = 'submerged';
+
+          // Draw 3 turtles in the group
+          for (let i = 0; i < 3; i++) {
+            sprites.drawTurtle(platform.x + i * 16, platform.y, frame);
+          }
+        } else {
+          // Log sprites
+          let size = 'medium';
+          if (platform.type === 'log_small') size = 'small';
+          else if (platform.type === 'log_large') size = 'large';
+
+          sprites.drawLog(platform.x, platform.y, size);
+        }
+      });
+    }
+
+    // Check if frog is on a platform (returns platform or null)
+    function getFrogPlatform() {
+      // Only check when frog is in river rows (2-6)
+      if (frog.gridY < 2 || frog.gridY > 6) {
+        return null;
+      }
+
+      // Frog collision box (center-weighted for better gameplay feel)
+      const frogLeft = frog.x + 2;  // Slightly inset from edges
+      const frogRight = frog.x + 14;
+      const frogCenterX = frog.x + 8;
+
+      for (const platform of riverPlatforms) {
+        // Check if frog is on the same row
+        const platformRow = Math.floor(platform.y / 16);
+        if (platformRow !== frog.gridY) continue;
+
+        // Check horizontal overlap
+        const platformLeft = platform.x;
+        const platformRight = platform.x + platform.width;
+
+        // Frog center must be within platform bounds
+        if (frogCenterX >= platformLeft && frogCenterX <= platformRight) {
+          return platform;
+        }
+      }
+
+      return null;
+    }
+
+    // Check if frog should drown (in water without safe platform)
+    function checkDrowning() {
+      // Only check when frog is in river area and not hopping
+      if (frog.isHopping) return false;
+      if (frog.gridY < 2 || frog.gridY > 6) return false;
+
+      const platform = getFrogPlatform();
+
+      // No platform = drowning
+      if (!platform) {
+        return true;
+      }
+
+      // On a submerged turtle = drowning
+      if (platform.type === 'turtle_group' && platform.diveState === 'submerged') {
+        return true;
+      }
+
+      return false;
+    }
+
+    // Track if frog is currently riding a platform
+    let ridingPlatform = null;
+
+    // Update frog position when riding platform
+    function updateFrogOnPlatform(deltaTime) {
+      // Don't move frog with platform during hop animation
+      if (frog.isHopping) {
+        ridingPlatform = null;
+        return;
+      }
+
+      // Only apply in river area
+      if (frog.gridY < 2 || frog.gridY > 6) {
+        ridingPlatform = null;
+        return;
+      }
+
+      const platform = getFrogPlatform();
+
+      if (platform) {
+        ridingPlatform = platform;
+
+        // Move frog with platform
+        const deltaSeconds = deltaTime / 1000;
+        const platformMovement = platform.speed * platform.direction * deltaSeconds;
+
+        frog.x += platformMovement;
+        frog.targetX += platformMovement;
+
+        // Update grid position to match pixel position
+        frog.gridX = Math.round(frog.x / 16);
+
+        // Check if frog has been carried off-screen
+        if (frog.x < -8 || frog.x > 224) {
+          // Frog died (carried off screen)
+          handleFrogDeath('carried');
+        }
+      } else {
+        ridingPlatform = null;
+      }
+    }
+
+    // Handle frog death (drowning, carried off, etc.)
+    function handleFrogDeath(cause) {
+      console.log('Frog died:', cause);
+      // For now, just reset the frog
+      // Future: add death animation, lives system, etc.
+      resetFrog();
+    }
+
+    // Export river functions
+    window.riverPlatforms = riverPlatforms;
+    window.updateRiverPlatforms = updateRiverPlatforms;
+    window.drawRiverPlatforms = drawRiverPlatforms;
+    window.initializeRiverPlatforms = initializeRiverPlatforms;
+    window.getFrogPlatform = getFrogPlatform;
+    window.checkDrowning = checkDrowning;
   </script>
 </body>
 </html>

@@ -1041,15 +1041,30 @@
     const GRID_COLS = 14;  // 224 / 16 = 14 columns
     const GRID_ROWS = 16;  // 256 / 16 = 16 rows
 
-    // Game state - Lives system
+    // Game state - Lives system + Timer and Scoring
     const gameState = {
       lives: 3,
       maxLives: 3,
       isGameOver: false,
       isDying: false,
       deathTimer: 0,
-      deathCause: null
+      deathCause: null,
+
+      // Timer system
+      timeRemaining: 30000,     // 30 seconds in milliseconds
+      maxTime: 30000,           // Maximum time per life
+
+      // Scoring system
+      score: 0,
+      highestRow: 13,          // Track highest row reached this life (lower number = further progress)
+      frogsHome: 0,            // Number of frogs successfully reached home
+      difficultyLevel: 1       // Increases as frogs reach home
     };
+
+    // Scoring constants
+    const SCORE_PER_ROW = 10;           // Points for each row advanced
+    const TIME_BONUS_MULTIPLIER = 10;    // Points per second remaining when reaching goal
+    const BASE_GOAL_BONUS = 50;          // Bonus for reaching a home
 
     // Death animation configuration
     const DEATH_ANIMATION_DURATION = 800; // ms
@@ -1166,6 +1181,62 @@
     let lastFrameTime = 0;
     let gameRunning = false;
 
+    // Update timer countdown
+    function updateTimer(deltaTime) {
+      gameState.timeRemaining -= deltaTime;
+
+      if (gameState.timeRemaining <= 0) {
+        gameState.timeRemaining = 0;
+        handleFrogDeath('timeout');
+      }
+    }
+
+    // Reset timer for new life
+    function resetTimer() {
+      gameState.timeRemaining = gameState.maxTime;
+    }
+
+    // Award row advancement points
+    function checkRowAdvancement() {
+      // Only award points for forward progress (lower row numbers = further up)
+      if (frog.gridY < gameState.highestRow) {
+        const rowsAdvanced = gameState.highestRow - frog.gridY;
+        gameState.score += rowsAdvanced * SCORE_PER_ROW * gameState.difficultyLevel;
+        gameState.highestRow = frog.gridY;
+      }
+    }
+
+    // Award bonus for reaching home (lilypad)
+    function awardGoalBonus() {
+      // Time bonus: points per second remaining
+      const secondsRemaining = Math.floor(gameState.timeRemaining / 1000);
+      const timeBonus = secondsRemaining * TIME_BONUS_MULTIPLIER * gameState.difficultyLevel;
+
+      // Goal bonus
+      const goalBonus = BASE_GOAL_BONUS * gameState.difficultyLevel;
+
+      gameState.score += timeBonus + goalBonus;
+      gameState.frogsHome++;
+
+      // Increase difficulty every 5 frogs (score multiplier)
+      if (gameState.frogsHome % 5 === 0) {
+        gameState.difficultyLevel++;
+      }
+
+      console.log(`Goal reached! Time bonus: ${timeBonus}, Goal bonus: ${goalBonus}, Total score: ${gameState.score}`);
+    }
+
+    // Handle frog reaching home (lilypad)
+    function handleFrogReachHome() {
+      // Award bonuses
+      awardGoalBonus();
+
+      // Reset frog for next attempt
+      resetFrog();
+      resetTimer();
+      gameState.highestRow = 13; // Reset row tracking for new life cycle
+    }
+
     // Update frog hop animation
     function updateFrogAnimation(deltaTime) {
       if (!frog.isHopping) return;
@@ -1181,6 +1252,14 @@
         frog.isHopping = false;
         frog.hopFrame = 'idle';
         frog.canMove = true;
+
+        // Check for row advancement scoring
+        checkRowAdvancement();
+
+        // Check if frog reached home row (goal)
+        if (frog.gridY === 1) {
+          handleFrogReachHome();
+        }
       } else {
         // Interpolate position with easing (ease-out)
         const easeProgress = 1 - Math.pow(1 - frog.hopProgress, 2);
@@ -1247,7 +1326,7 @@
     function drawLivesDisplay() {
       const sprites = window.FroggerSprites;
 
-      // Draw lives label
+      // Draw lives label and icons
       ctx.fillStyle = COLORS.UI_WHITE;
       ctx.font = `${8 * SCALE}px "Courier New", monospace`;
       ctx.fillText('LIVES', 4 * SCALE, 12 * SCALE);
@@ -1256,6 +1335,67 @@
       for (let i = 0; i < gameState.lives; i++) {
         sprites.drawLifeIcon(40 + i * 10, 2);
       }
+    }
+
+    // Draw score display prominently
+    function drawScoreDisplay() {
+      ctx.fillStyle = COLORS.UI_YELLOW;
+      ctx.font = `bold ${10 * SCALE}px "Courier New", monospace`;
+      ctx.textAlign = 'right';
+
+      // Format score with leading zeros (classic arcade style)
+      const scoreStr = String(gameState.score).padStart(6, '0');
+      ctx.fillText(scoreStr, (224 - 4) * SCALE, 12 * SCALE);
+
+      // Show difficulty multiplier if > 1
+      if (gameState.difficultyLevel > 1) {
+        ctx.fillStyle = COLORS.FROG_GREEN;
+        ctx.font = `${6 * SCALE}px "Courier New", monospace`;
+        ctx.fillText(`x${gameState.difficultyLevel}`, (224 - 4) * SCALE, 14.5 * SCALE);
+      }
+
+      ctx.textAlign = 'left'; // Reset
+    }
+
+    // Draw timer bar (classic Frogger style at bottom of screen)
+    function drawTimerBar() {
+      // Timer bar dimensions - positioned in the footer area
+      const barX = 70 * SCALE;           // Start position
+      const barY = (256 - 11) * SCALE;   // In footer area (row 14)
+      const barMaxWidth = 140 * SCALE;   // Full bar width
+      const barHeight = 6 * SCALE;       // Bar height
+
+      // Calculate current width based on time remaining
+      const timeRatio = gameState.timeRemaining / gameState.maxTime;
+      const barCurrentWidth = Math.max(0, barMaxWidth * timeRatio);
+
+      // Timer label
+      ctx.fillStyle = COLORS.UI_WHITE;
+      ctx.font = `${7 * SCALE}px "Courier New", monospace`;
+      ctx.fillText('TIME', 45 * SCALE, barY + 5 * SCALE);
+
+      // Bar background (empty timer)
+      ctx.fillStyle = COLORS.ROAD_DARK;
+      ctx.fillRect(barX, barY, barMaxWidth, barHeight);
+
+      // Bar fill color changes based on time remaining
+      let barColor;
+      if (timeRatio > 0.5) {
+        barColor = COLORS.FROG_GREEN;      // Green: plenty of time
+      } else if (timeRatio > 0.25) {
+        barColor = COLORS.CAR_YELLOW;      // Yellow: getting low
+      } else {
+        barColor = COLORS.CAR_RED;         // Red: critical!
+      }
+
+      // Draw filled portion of bar
+      ctx.fillStyle = barColor;
+      ctx.fillRect(barX, barY, barCurrentWidth, barHeight);
+
+      // Bar border
+      ctx.strokeStyle = COLORS.UI_WHITE;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(barX, barY, barMaxWidth, barHeight);
     }
 
     // Draw game over screen
@@ -1268,12 +1408,23 @@
       ctx.fillStyle = COLORS.CAR_RED;
       ctx.font = `bold ${16 * SCALE}px "Courier New", monospace`;
       ctx.textAlign = 'center';
-      ctx.fillText('GAME OVER', CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 - 20 * SCALE);
+      ctx.fillText('GAME OVER', CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 - 30 * SCALE);
+
+      // Final score
+      ctx.fillStyle = COLORS.UI_YELLOW;
+      ctx.font = `bold ${12 * SCALE}px "Courier New", monospace`;
+      const scoreStr = String(gameState.score).padStart(6, '0');
+      ctx.fillText(`SCORE: ${scoreStr}`, CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2);
+
+      // Frogs home count
+      ctx.fillStyle = COLORS.FROG_GREEN;
+      ctx.font = `${8 * SCALE}px "Courier New", monospace`;
+      ctx.fillText(`Frogs Home: ${gameState.frogsHome}`, CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 + 15 * SCALE);
 
       // Instructions
       ctx.fillStyle = COLORS.UI_WHITE;
       ctx.font = `${8 * SCALE}px "Courier New", monospace`;
-      ctx.fillText('Press any direction to restart', CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 + 20 * SCALE);
+      ctx.fillText('Press any direction to restart', CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 + 35 * SCALE);
 
       ctx.textAlign = 'left'; // Reset text alignment
     }
@@ -1301,8 +1452,10 @@
         drawFrogWithDirection();
       }
 
-      // Draw lives display
+      // Draw UI elements
       drawLivesDisplay();
+      drawScoreDisplay();
+      drawTimerBar();
 
       // Draw game over overlay if game is over
       if (gameState.isGameOver) {
@@ -1328,6 +1481,11 @@
 
       // Update frog position when riding a platform
       updateFrogOnPlatform(deltaTime);
+
+      // Update timer (only when not dying or game over)
+      if (!gameState.isDying && !gameState.isGameOver) {
+        updateTimer(deltaTime);
+      }
 
       // Check for drowning (only if not already dying)
       if (!gameState.isDying && checkDrowning()) {
@@ -2038,6 +2196,8 @@
       } else {
         // Respawn frog
         resetFrog();
+        resetTimer();
+        gameState.highestRow = 13; // Reset row tracking for new life
       }
     }
 
@@ -2048,6 +2208,15 @@
       gameState.isDying = false;
       gameState.deathTimer = 0;
       gameState.deathCause = null;
+
+      // Reset timer
+      gameState.timeRemaining = gameState.maxTime;
+
+      // Reset scoring (keep high score concept, but reset current game score)
+      gameState.score = 0;
+      gameState.highestRow = 13;
+      gameState.frogsHome = 0;
+      gameState.difficultyLevel = 1;
     }
 
     // Export river functions

@@ -816,6 +816,73 @@
     const DEATH_SPRITES = [DEATH_FRAME_1, DEATH_FRAME_2, DEATH_FRAME_3, DEATH_FRAME_4];
 
     // ========================================
+    // PIXEL ART TITLE LETTERS (8x8 pixel font for "FROGGER")
+    // ========================================
+
+    // Title letter color (bright green)
+    const TL = COLORS.FROG_GREEN;
+    const TD2 = COLORS.FROG_DARK;
+
+    // Each letter is 8x8 pixels
+    const TITLE_F = [
+      [TL, TL, TL, TL, TL, TL, TL, _],
+      [TL, TL, TL, TL, TL, TL, TL, _],
+      [TL, TL, _, _, _, _, _, _],
+      [TL, TL, TL, TL, TL, _, _, _],
+      [TL, TL, TL, TL, TL, _, _, _],
+      [TL, TL, _, _, _, _, _, _],
+      [TL, TL, _, _, _, _, _, _],
+      [TL, TL, _, _, _, _, _, _]
+    ];
+
+    const TITLE_R = [
+      [TL, TL, TL, TL, TL, TL, _, _],
+      [TL, TL, _, _, _, TL, TL, _],
+      [TL, TL, _, _, _, TL, TL, _],
+      [TL, TL, TL, TL, TL, TL, _, _],
+      [TL, TL, TL, TL, _, _, _, _],
+      [TL, TL, _, TL, TL, _, _, _],
+      [TL, TL, _, _, TL, TL, _, _],
+      [TL, TL, _, _, _, TL, TL, _]
+    ];
+
+    const TITLE_O = [
+      [_, TL, TL, TL, TL, TL, _, _],
+      [TL, TL, _, _, _, TL, TL, _],
+      [TL, TL, _, _, _, TL, TL, _],
+      [TL, TL, _, _, _, TL, TL, _],
+      [TL, TL, _, _, _, TL, TL, _],
+      [TL, TL, _, _, _, TL, TL, _],
+      [TL, TL, _, _, _, TL, TL, _],
+      [_, TL, TL, TL, TL, TL, _, _]
+    ];
+
+    const TITLE_G = [
+      [_, TL, TL, TL, TL, TL, _, _],
+      [TL, TL, _, _, _, TL, TL, _],
+      [TL, TL, _, _, _, _, _, _],
+      [TL, TL, _, TL, TL, TL, TL, _],
+      [TL, TL, _, _, _, TL, TL, _],
+      [TL, TL, _, _, _, TL, TL, _],
+      [TL, TL, _, _, _, TL, TL, _],
+      [_, TL, TL, TL, TL, TL, _, _]
+    ];
+
+    const TITLE_E = [
+      [TL, TL, TL, TL, TL, TL, TL, _],
+      [TL, TL, TL, TL, TL, TL, TL, _],
+      [TL, TL, _, _, _, _, _, _],
+      [TL, TL, TL, TL, TL, _, _, _],
+      [TL, TL, TL, TL, TL, _, _, _],
+      [TL, TL, _, _, _, _, _, _],
+      [TL, TL, TL, TL, TL, TL, TL, _],
+      [TL, TL, TL, TL, TL, TL, TL, _]
+    ];
+
+    // Array of letters for "FROGGER"
+    const TITLE_LETTERS = [TITLE_F, TITLE_R, TITLE_O, TITLE_G, TITLE_G, TITLE_E, TITLE_R];
+
+    // ========================================
     // GAME RENDERING FUNCTIONS
     // ========================================
 
@@ -1277,6 +1344,18 @@
     let lastFrameTime = 0;
     let gameRunning = false;
 
+    // Screen state machine: 'waiting' | 'ready' | 'playing' | 'paused' | 'game-over'
+    // - waiting: Waiting for controller to connect (shows title + QR)
+    // - ready: Controller connected, waiting for input to start (shows title + "Press any direction")
+    // - playing: Active gameplay
+    // - paused: Game paused (not implemented yet)
+    // - game-over: Game over screen (uses existing isGameOver logic)
+    let screenState = 'waiting';
+
+    // Blinking timer for "Press any direction to start" text
+    let blinkTimer = 0;
+    const BLINK_INTERVAL = 500; // ms
+
     // Update timer countdown
     function updateTimer(deltaTime) {
       gameState.timeRemaining -= deltaTime;
@@ -1497,6 +1576,87 @@
       ctx.strokeRect(barX, barY, barMaxWidth, barHeight);
     }
 
+    // Draw pixel art title "FROGGER"
+    function drawTitle(y) {
+      const letterWidth = 8;
+      const letterSpacing = 2;
+      const titleWidth = TITLE_LETTERS.length * (letterWidth + letterSpacing) - letterSpacing;
+      const startX = (224 - titleWidth * 2) / 2; // Scale 2x for title, centered
+
+      for (let i = 0; i < TITLE_LETTERS.length; i++) {
+        const letter = TITLE_LETTERS[i];
+        const x = startX + i * (letterWidth + letterSpacing) * 2;
+
+        // Draw letter at 2x scale (double the normal 3x scale = 6x original)
+        for (let row = 0; row < letter.length; row++) {
+          for (let col = 0; col < letter[row].length; col++) {
+            const color = letter[row][col];
+            if (color !== null) {
+              ctx.fillStyle = color;
+              // Draw 2x2 blocks in scaled coordinates
+              ctx.fillRect((x + col * 2) * SCALE, (y + row * 2) * SCALE, 2 * SCALE, 2 * SCALE);
+            }
+          }
+        }
+      }
+    }
+
+    // Draw title screen (ready state - controller connected, waiting for input)
+    function drawTitleScreen() {
+      // Clear canvas with dark background
+      ctx.fillStyle = COLORS.BLACK;
+      ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+
+      // Draw dark blue background
+      ctx.fillStyle = COLORS.DARK_BLUE;
+      ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+
+      // Draw pixel art title "FROGGER"
+      drawTitle(30);
+
+      // Draw decorative frog below title
+      const sprites = window.FroggerSprites;
+      const frogX = (224 - 16) / 2; // Center frog
+      const frogY = 55;
+      sprites.drawFrog(frogX, frogY, 'idle');
+
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+
+      // Controller connected - show "Press any direction to start"
+      ctx.fillStyle = COLORS.FROG_GREEN;
+      ctx.font = `${10 * SCALE}px monospace`;
+      ctx.fillText('CONTROLLER CONNECTED!', CANVAS_WIDTH / 2, 100 * SCALE);
+
+      // Blinking "Press any direction to start" text
+      if (Math.floor(blinkTimer / BLINK_INTERVAL) % 2 === 0) {
+        ctx.fillStyle = COLORS.UI_YELLOW;
+        ctx.font = `${9 * SCALE}px monospace`;
+        ctx.fillText('PRESS ANY DIRECTION', CANVAS_WIDTH / 2, 140 * SCALE);
+        ctx.fillText('TO START', CANVAS_WIDTH / 2, 155 * SCALE);
+      }
+
+      // Show high score if exists
+      const highScores = loadHighScores();
+      if (highScores.length > 0) {
+        ctx.fillStyle = COLORS.UI_WHITE;
+        ctx.font = `${7 * SCALE}px monospace`;
+        ctx.fillText('HIGH SCORE', CANVAS_WIDTH / 2, 190 * SCALE);
+        ctx.fillStyle = COLORS.UI_YELLOW;
+        ctx.font = `${10 * SCALE}px monospace`;
+        ctx.fillText(`${highScores[0].initials} ${String(highScores[0].score).padStart(6, '0')}`, CANVAS_WIDTH / 2, 205 * SCALE);
+      }
+
+      // Instructions
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
+      ctx.font = `${6 * SCALE}px monospace`;
+      ctx.fillText('USE D-PAD TO MOVE', CANVAS_WIDTH / 2, 235 * SCALE);
+      ctx.fillText('REACH THE LILYPADS!', CANVAS_WIDTH / 2, 245 * SCALE);
+
+      // Reset text alignment
+      ctx.textAlign = 'left';
+    }
+
     // Draw game over screen
     function drawGameOver() {
       // Semi-transparent overlay
@@ -1692,9 +1852,19 @@
       }
     }
 
-    // Main render function
+    // Main render function - renders based on screen state
     function render() {
       const sprites = window.FroggerSprites;
+
+      // Handle different screen states
+      // In 'ready' state, show title screen with "Press any direction to start"
+      // Note: 'waiting' state uses DOM connection screen, not canvas
+      if (screenState === 'ready') {
+        drawTitleScreen();
+        return;
+      }
+
+      // Playing or game-over states render the game
 
       // Draw background
       sprites.drawBackground();
@@ -1736,47 +1906,55 @@
       const deltaTime = lastFrameTime ? currentTime - lastFrameTime : 16;
       lastFrameTime = currentTime;
 
-      // Update animations
-      updateFrogAnimation(deltaTime);
-
-      // Update vehicles
-      updateVehicles(deltaTime);
-
-      // Update river platforms
-      updateRiverPlatforms(deltaTime);
-
-      // Update frog position when riding a platform
-      updateFrogOnPlatform(deltaTime);
-
-      // Update timer (only when not dying or game over)
-      if (!gameState.isDying && !gameState.isGameOver) {
-        updateTimer(deltaTime);
+      // Update blink timer for title screen
+      if (screenState === 'ready') {
+        blinkTimer += deltaTime;
       }
 
-      // Check for drowning (only if not already dying)
-      if (!gameState.isDying && checkDrowning()) {
-        handleFrogDeath('drowned');
-      }
+      // Only update game logic when playing
+      if (screenState === 'playing') {
+        // Update animations
+        updateFrogAnimation(deltaTime);
 
-      // Check for vehicle collision (only if not already dying)
-      if (!gameState.isDying && checkVehicleCollision()) {
-        handleFrogDeath('hit');
-      }
+        // Update vehicles
+        updateVehicles(deltaTime);
 
-      // Update death animation
-      if (gameState.isDying) {
-        gameState.deathTimer += deltaTime;
-        if (gameState.deathTimer >= DEATH_ANIMATION_DURATION) {
-          // Death animation complete
-          finishDeath();
+        // Update river platforms
+        updateRiverPlatforms(deltaTime);
+
+        // Update frog position when riding a platform
+        updateFrogOnPlatform(deltaTime);
+
+        // Update timer (only when not dying or game over)
+        if (!gameState.isDying && !gameState.isGameOver) {
+          updateTimer(deltaTime);
         }
-      }
 
-      // Update difficulty flash timer
-      if (gameState.difficultyFlashTimer > 0) {
-        gameState.difficultyFlashTimer -= deltaTime;
-        if (gameState.difficultyFlashTimer < 0) {
-          gameState.difficultyFlashTimer = 0;
+        // Check for drowning (only if not already dying)
+        if (!gameState.isDying && checkDrowning()) {
+          handleFrogDeath('drowned');
+        }
+
+        // Check for vehicle collision (only if not already dying)
+        if (!gameState.isDying && checkVehicleCollision()) {
+          handleFrogDeath('hit');
+        }
+
+        // Update death animation
+        if (gameState.isDying) {
+          gameState.deathTimer += deltaTime;
+          if (gameState.deathTimer >= DEATH_ANIMATION_DURATION) {
+            // Death animation complete
+            finishDeath();
+          }
+        }
+
+        // Update difficulty flash timer
+        if (gameState.difficultyFlashTimer > 0) {
+          gameState.difficultyFlashTimer -= deltaTime;
+          if (gameState.difficultyFlashTimer < 0) {
+            gameState.difficultyFlashTimer = 0;
+          }
         }
       }
 
@@ -1787,21 +1965,36 @@
       requestAnimationFrame(gameLoop);
     }
 
-    // Start the game
-    function startGame() {
+    // Start the game loop (called when entering game area)
+    function startGameLoop() {
       if (gameRunning) return;
 
       gameRunning = true;
-      resetGameState(); // Reset lives and game over state
-      resetFrog();
-      initializeVehicles(); // Initialize road hazards
-      initializeRiverPlatforms(); // Initialize river platforms
       lastFrameTime = 0;
       requestAnimationFrame(gameLoop);
     }
 
+    // Begin actual gameplay (transition from 'ready' to 'playing')
+    function startPlaying() {
+      screenState = 'playing';
+      resetGameState();
+      resetFrog();
+      initializeVehicles();
+      initializeRiverPlatforms();
+    }
+
+    // Legacy startGame function for compatibility
+    function startGame() {
+      startGameLoop();
+      // If we're already connected (ready state), start playing
+      if (screenState === 'ready') {
+        startPlaying();
+      }
+    }
+
     // Restart game after game over
     function restartGame() {
+      screenState = 'playing';
       resetGameState();
       resetFrog();
       initializeVehicles();
@@ -1813,6 +2006,17 @@
       gameRunning = false;
     }
 
+    // Set screen to waiting state
+    function setScreenWaiting() {
+      screenState = 'waiting';
+    }
+
+    // Set screen to ready state (controller connected)
+    function setScreenReady() {
+      screenState = 'ready';
+      blinkTimer = 0;
+    }
+
     // ========================================
     // INPUT HANDLING
     // ========================================
@@ -1820,6 +2024,15 @@
     // Handle direction input (from controller or keyboard)
     function handleDirectionInput(direction) {
       if (!gameRunning) return;
+
+      // If in ready state, any direction starts the game
+      if (screenState === 'ready') {
+        startPlaying();
+        return;
+      }
+
+      // Ignore input in waiting state
+      if (screenState === 'waiting') return;
 
       // If entering initials, handle initial input
       if (gameState.isEnteringInitials) {
@@ -1943,15 +2156,16 @@
           break;
 
         case 'player_joined':
-          // When player joins, transition to game
+          // When player joins, transition to ready state (not auto-start)
           playerConnected = true;
           setStatus('Controller connected!', true);
 
-          // Short delay then start game
+          // Show game area with title screen and set to ready state
           setTimeout(() => {
             showGameArea();
-            startGame();
-          }, 1000);
+            setScreenReady();
+            startGameLoop(); // Start loop to render title screen
+          }, 500);
           break;
 
         default:
@@ -1970,16 +2184,30 @@
     // Export functions for external use
     window.showGameArea = showGameArea;
     window.startGame = startGame;
+    window.startGameLoop = startGameLoop;
+    window.startPlaying = startPlaying;
     window.stopGame = stopGame;
     window.moveFrog = moveFrog;
     window.resetFrog = resetFrog;
     window.handleDirectionInput = handleDirectionInput;
+    window.setScreenReady = setScreenReady;
+    window.setScreenWaiting = setScreenWaiting;
 
     // Debug: Allow starting game from console for testing
     // Usage: window.debugStartGame()
     window.debugStartGame = function() {
       showGameArea();
-      startGame();
+      setScreenReady();
+      startGameLoop();
+    };
+
+    // Debug: Instantly start playing (skip ready screen)
+    // Usage: window.debugPlayNow()
+    window.debugPlayNow = function() {
+      showGameArea();
+      screenState = 'playing';
+      startGameLoop();
+      startPlaying();
     };
 
     // ========================================
@@ -2606,6 +2834,12 @@
     window.loadHighScores = loadHighScores;
     window.addHighScore = addHighScore;
     window.qualifiesForLeaderboard = qualifiesForLeaderboard;
+
+    // Export screen state (use getter since it's a primitive)
+    Object.defineProperty(window, 'screenState', {
+      get() { return screenState; },
+      set(val) { screenState = val; }
+    });
   </script>
 </body>
 </html>

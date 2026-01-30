@@ -1062,8 +1062,79 @@
 
       // Difficulty visual feedback
       difficultyFlashTimer: 0,  // Timer for screen flash effect when difficulty increases
-      difficultyFlashDuration: 500  // Flash duration in ms
+      difficultyFlashDuration: 500,  // Flash duration in ms
+
+      // High score entry state
+      isEnteringInitials: false,  // True when player is entering initials
+      initials: ['A', 'A', 'A'],  // Current initials being entered
+      currentInitialIndex: 0,     // Which initial is currently being edited (0, 1, or 2)
+      qualifiesForHighScore: false // Whether current score qualifies for leaderboard
     };
+
+    // High score system
+    const HIGH_SCORE_KEY = 'frogger_high_scores';
+    const MAX_HIGH_SCORES = 10;
+
+    // Load high scores from localStorage
+    function loadHighScores() {
+      try {
+        const stored = localStorage.getItem(HIGH_SCORE_KEY);
+        if (stored) {
+          return JSON.parse(stored);
+        }
+      } catch (e) {
+        console.warn('Could not load high scores:', e);
+      }
+      // Return default empty leaderboard
+      return [];
+    }
+
+    // Save high scores to localStorage
+    function saveHighScores(scores) {
+      try {
+        localStorage.setItem(HIGH_SCORE_KEY, JSON.stringify(scores));
+      } catch (e) {
+        console.warn('Could not save high scores:', e);
+      }
+    }
+
+    // Check if score qualifies for top 10
+    function qualifiesForLeaderboard(score) {
+      if (score <= 0) return false;
+      const highScores = loadHighScores();
+      if (highScores.length < MAX_HIGH_SCORES) return true;
+      return score > highScores[highScores.length - 1].score;
+    }
+
+    // Add a new high score entry
+    function addHighScore(initials, score) {
+      const highScores = loadHighScores();
+      highScores.push({
+        initials: initials.join(''),
+        score: score,
+        date: new Date().toISOString()
+      });
+      // Sort by score descending
+      highScores.sort((a, b) => b.score - a.score);
+      // Keep only top 10
+      const trimmed = highScores.slice(0, MAX_HIGH_SCORES);
+      saveHighScores(trimmed);
+      return trimmed;
+    }
+
+    // Get rank of a score (1-indexed, or 0 if not in top 10)
+    function getScoreRank(score) {
+      const highScores = loadHighScores();
+      for (let i = 0; i < highScores.length; i++) {
+        if (score > highScores[i].score) {
+          return i + 1;
+        }
+      }
+      if (highScores.length < MAX_HIGH_SCORES) {
+        return highScores.length + 1;
+      }
+      return 0;
+    }
 
     // Difficulty progression constants
     const MAX_DIFFICULTY = 10;            // Cap difficulty level
@@ -1429,32 +1500,174 @@
     // Draw game over screen
     function drawGameOver() {
       // Semi-transparent overlay
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.85)';
       ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
 
-      // Game Over text
-      ctx.fillStyle = COLORS.CAR_RED;
-      ctx.font = `bold ${16 * SCALE}px "Courier New", monospace`;
       ctx.textAlign = 'center';
-      ctx.fillText('GAME OVER', CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 - 30 * SCALE);
 
-      // Final score
+      if (gameState.isEnteringInitials) {
+        // Initial entry mode
+        drawInitialEntry();
+      } else {
+        // Standard game over with leaderboard
+        drawGameOverWithLeaderboard();
+      }
+
+      ctx.textAlign = 'left'; // Reset text alignment
+    }
+
+    // Draw initial entry screen
+    function drawInitialEntry() {
+      const centerX = CANVAS_WIDTH / 2;
+      let y = 40 * SCALE;
+
+      // Title
       ctx.fillStyle = COLORS.UI_YELLOW;
+      ctx.font = `bold ${14 * SCALE}px "Courier New", monospace`;
+      ctx.fillText('NEW HIGH SCORE!', centerX, y);
+      y += 25 * SCALE;
+
+      // Score
+      ctx.fillStyle = COLORS.FROG_GREEN;
       ctx.font = `bold ${12 * SCALE}px "Courier New", monospace`;
       const scoreStr = String(gameState.score).padStart(6, '0');
-      ctx.fillText(`SCORE: ${scoreStr}`, CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2);
+      ctx.fillText(scoreStr, centerX, y);
+      y += 30 * SCALE;
 
-      // Frogs home count
-      ctx.fillStyle = COLORS.FROG_GREEN;
+      // Rank
+      const rank = getScoreRank(gameState.score);
+      ctx.fillStyle = COLORS.UI_WHITE;
       ctx.font = `${8 * SCALE}px "Courier New", monospace`;
-      ctx.fillText(`Frogs Home: ${gameState.frogsHome}`, CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 + 15 * SCALE);
+      ctx.fillText(`RANK: #${rank}`, centerX, y);
+      y += 35 * SCALE;
 
       // Instructions
       ctx.fillStyle = COLORS.UI_WHITE;
-      ctx.font = `${8 * SCALE}px "Courier New", monospace`;
-      ctx.fillText('Press any direction to restart', CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 + 35 * SCALE);
+      ctx.font = `${7 * SCALE}px "Courier New", monospace`;
+      ctx.fillText('ENTER YOUR INITIALS', centerX, y);
+      y += 20 * SCALE;
 
-      ctx.textAlign = 'left'; // Reset text alignment
+      // Draw initial boxes
+      const boxWidth = 30 * SCALE;
+      const boxHeight = 35 * SCALE;
+      const boxGap = 10 * SCALE;
+      const totalWidth = boxWidth * 3 + boxGap * 2;
+      let boxX = centerX - totalWidth / 2;
+
+      for (let i = 0; i < 3; i++) {
+        // Box background
+        const isSelected = i === gameState.currentInitialIndex;
+        ctx.fillStyle = isSelected ? 'rgba(74, 222, 128, 0.3)' : 'rgba(255, 255, 255, 0.1)';
+        ctx.fillRect(boxX, y, boxWidth, boxHeight);
+
+        // Box border
+        ctx.strokeStyle = isSelected ? COLORS.FROG_GREEN : 'rgba(255, 255, 255, 0.3)';
+        ctx.lineWidth = isSelected ? 3 : 2;
+        ctx.strokeRect(boxX, y, boxWidth, boxHeight);
+
+        // Letter
+        ctx.fillStyle = isSelected ? COLORS.FROG_GREEN : COLORS.UI_WHITE;
+        ctx.font = `bold ${18 * SCALE}px "Courier New", monospace`;
+        ctx.fillText(gameState.initials[i], boxX + boxWidth / 2, y + boxHeight - 8 * SCALE);
+
+        // Arrow indicators for selected box
+        if (isSelected) {
+          ctx.fillStyle = COLORS.FROG_GREEN;
+          ctx.font = `${10 * SCALE}px "Courier New", monospace`;
+          // Up arrow
+          ctx.fillText('▲', boxX + boxWidth / 2, y - 5 * SCALE);
+          // Down arrow
+          ctx.fillText('▼', boxX + boxWidth / 2, y + boxHeight + 15 * SCALE);
+        }
+
+        boxX += boxWidth + boxGap;
+      }
+
+      y += boxHeight + 35 * SCALE;
+
+      // Control instructions
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.6)';
+      ctx.font = `${6 * SCALE}px "Courier New", monospace`;
+      ctx.fillText('UP/DOWN: Change Letter', centerX, y);
+      y += 12 * SCALE;
+      ctx.fillText('LEFT/RIGHT: Select Position', centerX, y);
+      y += 12 * SCALE;
+      ctx.fillStyle = COLORS.FROG_GREEN;
+      ctx.fillText('RIGHT on last position: Confirm', centerX, y);
+    }
+
+    // Draw game over screen with leaderboard
+    function drawGameOverWithLeaderboard() {
+      const centerX = CANVAS_WIDTH / 2;
+      let y = 30 * SCALE;
+
+      // Game Over text
+      ctx.fillStyle = COLORS.CAR_RED;
+      ctx.font = `bold ${14 * SCALE}px "Courier New", monospace`;
+      ctx.fillText('GAME OVER', centerX, y);
+      y += 25 * SCALE;
+
+      // Final score
+      ctx.fillStyle = COLORS.UI_YELLOW;
+      ctx.font = `bold ${10 * SCALE}px "Courier New", monospace`;
+      const scoreStr = String(gameState.score).padStart(6, '0');
+      ctx.fillText(`SCORE: ${scoreStr}`, centerX, y);
+      y += 15 * SCALE;
+
+      // Frogs home count
+      ctx.fillStyle = COLORS.FROG_GREEN;
+      ctx.font = `${7 * SCALE}px "Courier New", monospace`;
+      ctx.fillText(`Frogs Home: ${gameState.frogsHome}`, centerX, y);
+      y += 25 * SCALE;
+
+      // Leaderboard title
+      ctx.fillStyle = COLORS.UI_WHITE;
+      ctx.font = `bold ${8 * SCALE}px "Courier New", monospace`;
+      ctx.fillText('— TOP SCORES —', centerX, y);
+      y += 15 * SCALE;
+
+      // Draw high scores
+      const highScores = loadHighScores();
+      const rowHeight = 12 * SCALE;
+
+      if (highScores.length === 0) {
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
+        ctx.font = `${6 * SCALE}px "Courier New", monospace`;
+        ctx.fillText('No scores yet!', centerX, y);
+        y += rowHeight;
+      } else {
+        for (let i = 0; i < Math.min(highScores.length, 10); i++) {
+          const entry = highScores[i];
+          const isCurrentScore = entry.score === gameState.score &&
+                                 entry.initials === gameState.initials?.join?.('');
+
+          // Highlight current player's new score
+          if (isCurrentScore) {
+            ctx.fillStyle = COLORS.FROG_GREEN;
+          } else {
+            ctx.fillStyle = i < 3 ? COLORS.UI_YELLOW : COLORS.UI_WHITE;
+          }
+
+          ctx.font = `${6 * SCALE}px "Courier New", monospace`;
+
+          // Rank
+          const rankStr = `${i + 1}.`.padEnd(3);
+          // Initials
+          const initStr = entry.initials.padEnd(4);
+          // Score
+          const scoreStr = String(entry.score).padStart(6, '0');
+
+          ctx.fillText(`${rankStr} ${initStr} ${scoreStr}`, centerX, y);
+          y += rowHeight;
+        }
+      }
+
+      y += 10 * SCALE;
+
+      // Instructions
+      ctx.fillStyle = COLORS.UI_WHITE;
+      ctx.font = `${7 * SCALE}px "Courier New", monospace`;
+      ctx.fillText('Press any direction to play again', centerX, y);
     }
 
     // Draw difficulty increase flash effect
@@ -1608,7 +1821,13 @@
     function handleDirectionInput(direction) {
       if (!gameRunning) return;
 
-      // If game over, restart on any input
+      // If entering initials, handle initial input
+      if (gameState.isEnteringInitials) {
+        handleInitialInput(direction);
+        return;
+      }
+
+      // If game over (not entering initials), restart on any input
       if (gameState.isGameOver) {
         restartGame();
         return;
@@ -1618,6 +1837,61 @@
       if (gameState.isDying) return;
 
       moveFrog(direction);
+    }
+
+    // Handle initial entry input
+    function handleInitialInput(direction) {
+      const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+
+      switch (direction) {
+        case 'up':
+          // Cycle letter up (A -> B -> C ... -> Z -> A)
+          {
+            const currentLetter = gameState.initials[gameState.currentInitialIndex];
+            const currentIndex = LETTERS.indexOf(currentLetter);
+            const newIndex = (currentIndex + 1) % LETTERS.length;
+            gameState.initials[gameState.currentInitialIndex] = LETTERS[newIndex];
+          }
+          break;
+
+        case 'down':
+          // Cycle letter down (A -> Z -> Y ... -> B -> A)
+          {
+            const currentLetter = gameState.initials[gameState.currentInitialIndex];
+            const currentIndex = LETTERS.indexOf(currentLetter);
+            const newIndex = (currentIndex - 1 + LETTERS.length) % LETTERS.length;
+            gameState.initials[gameState.currentInitialIndex] = LETTERS[newIndex];
+          }
+          break;
+
+        case 'left':
+          // Move to previous initial
+          if (gameState.currentInitialIndex > 0) {
+            gameState.currentInitialIndex--;
+          }
+          break;
+
+        case 'right':
+          // Move to next initial or confirm on last position
+          if (gameState.currentInitialIndex < 2) {
+            gameState.currentInitialIndex++;
+          } else {
+            // On last position, confirm and save
+            confirmInitials();
+          }
+          break;
+      }
+    }
+
+    // Confirm initials and save high score
+    function confirmInitials() {
+      // Save the high score
+      addHighScore(gameState.initials, gameState.score);
+
+      // Exit initial entry mode
+      gameState.isEnteringInitials = false;
+
+      console.log(`High score saved: ${gameState.initials.join('')} - ${gameState.score}`);
     }
 
     // Keyboard controls for testing
@@ -2268,7 +2542,18 @@
         // Game over
         gameState.isGameOver = true;
         gameState.lives = 0;
-        console.log('Game Over!');
+
+        // Check if score qualifies for leaderboard
+        if (qualifiesForLeaderboard(gameState.score)) {
+          // Enter initial entry mode
+          gameState.isEnteringInitials = true;
+          gameState.qualifiesForHighScore = true;
+          gameState.initials = ['A', 'A', 'A'];
+          gameState.currentInitialIndex = 0;
+          console.log('Game Over! New high score - entering initials');
+        } else {
+          console.log('Game Over!');
+        }
       } else {
         // Respawn frog
         resetFrog();
@@ -2296,6 +2581,12 @@
 
       // Reset difficulty flash
       gameState.difficultyFlashTimer = 0;
+
+      // Reset high score entry state
+      gameState.isEnteringInitials = false;
+      gameState.initials = ['A', 'A', 'A'];
+      gameState.currentInitialIndex = 0;
+      gameState.qualifiesForHighScore = false;
     }
 
     // Export river functions
@@ -2310,6 +2601,11 @@
     window.checkVehicleCollision = checkVehicleCollision;
     window.gameState = gameState;
     window.restartGame = restartGame;
+
+    // Export high score functions
+    window.loadHighScores = loadHighScores;
+    window.addHighScore = addHighScore;
+    window.qualifiesForLeaderboard = qualifiesForLeaderboard;
   </script>
 </body>
 </html>

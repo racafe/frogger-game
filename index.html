@@ -2281,7 +2281,10 @@
         // Letter
         ctx.fillStyle = isSelected ? COLORS.FROG_GREEN : COLORS.UI_WHITE;
         ctx.font = `bold ${18 * SCALE}px "Courier New", monospace`;
-        ctx.fillText(gameState.initials[i], boxX + boxWidth / 2, y + boxHeight - 8 * SCALE);
+        // Vertically center the glyph inside the box.
+        ctx.textBaseline = 'middle';
+        ctx.fillText(gameState.initials[i], boxX + boxWidth / 2, y + boxHeight / 2);
+        ctx.textBaseline = 'alphabetic';
 
         // Arrow indicators for selected box
         if (isSelected) {

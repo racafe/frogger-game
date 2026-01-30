@@ -1616,6 +1616,72 @@
       qualifiesForHighScore: false // Whether current score qualifies for leaderboard
     };
 
+    // ========================================
+    // GAME OVER FLOW TIMERS
+    // ========================================
+
+    const INITIALS_ENTRY_TIMEOUT_MS = 30_000; // 30 seconds to save initials
+    const GAME_END_POSTMESSAGE_DELAY_MS = 5_000; // 5 seconds after showing highscores
+
+    let initialsEntryTimeoutId = null;
+    let gameEndMessageTimeoutId = null;
+    let gameOverHighscoresShownOnce = false;
+
+    function clearInitialsEntryTimeout() {
+      if (initialsEntryTimeoutId) {
+        clearTimeout(initialsEntryTimeoutId);
+        initialsEntryTimeoutId = null;
+      }
+    }
+
+    function clearGameEndMessageTimeout() {
+      if (gameEndMessageTimeoutId) {
+        clearTimeout(gameEndMessageTimeoutId);
+        gameEndMessageTimeoutId = null;
+      }
+    }
+
+    function resetGameOverFlowTimers() {
+      clearInitialsEntryTimeout();
+      clearGameEndMessageTimeout();
+      gameOverHighscoresShownOnce = false;
+    }
+
+    function startInitialsEntryTimeout() {
+      clearInitialsEntryTimeout();
+
+      initialsEntryTimeoutId = setTimeout(() => {
+        // If we're still on the initials-entry screen after 30s, end the save window.
+        if (!gameState.isGameOver || !gameState.isEnteringInitials) return;
+
+        console.log('Initials entry timed out - skipping save');
+        gameState.isEnteringInitials = false;
+        gameState.qualifiesForHighScore = false;
+        initialsEntryTimeoutId = null;
+      }, INITIALS_ENTRY_TIMEOUT_MS);
+    }
+
+    function sendGameEndMessageToParent() {
+      // Send gameEnd message to parent window if in iframe
+      if (window.parent !== window) {
+        window.parent.postMessage({ type: 'gameEnd' }, '*');
+      }
+    }
+
+    function noteGameOverHighscoresShown() {
+      if (gameOverHighscoresShownOnce) return;
+      gameOverHighscoresShownOnce = true;
+
+      // Only relevant when embedded in an iframe (we notify the parent).
+      if (window.parent === window) return;
+
+      clearGameEndMessageTimeout();
+      gameEndMessageTimeoutId = setTimeout(() => {
+        sendGameEndMessageToParent();
+        gameEndMessageTimeoutId = null;
+      }, GAME_END_POSTMESSAGE_DELAY_MS);
+    }
+
     // High score system
     const HIGH_SCORE_KEY = 'frogger_high_scores';
     const MAX_HIGH_SCORES = 10;
@@ -2156,6 +2222,7 @@
         drawInitialEntry();
       } else {
         // Standard game over with leaderboard
+        noteGameOverHighscoresShown();
         drawGameOverWithLeaderboard();
       }
 
@@ -2535,6 +2602,8 @@
 
       // If game over (not entering initials), restart on any input
       if (gameState.isGameOver) {
+        // If embedded, keep highscores visible for 5 seconds (then parent gets `gameEnd`)
+        if (window.parent !== window && gameEndMessageTimeoutId) return;
         restartGame();
         return;
       }
@@ -2591,6 +2660,8 @@
 
     // Confirm initials and save high score
     function confirmInitials() {
+      clearInitialsEntryTimeout();
+
       // Save the high score
       addHighScore(gameState.initials, gameState.score);
 
@@ -3284,6 +3355,7 @@
           gameState.qualifiesForHighScore = true;
           gameState.initials = ['A', 'A', 'A'];
           gameState.currentInitialIndex = 0;
+          startInitialsEntryTimeout();
           console.log('Game Over! New high score - entering initials');
         } else {
           console.log('Game Over!');
@@ -3298,6 +3370,8 @@
 
     // Reset game state for new game
     function resetGameState() {
+      resetGameOverFlowTimers();
+
       gameState.lives = gameState.maxLives;
       gameState.isGameOver = false;
       gameState.isDying = false;

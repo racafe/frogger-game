@@ -164,6 +164,39 @@
       border: 4px solid #333;
       box-shadow: 0 0 40px rgba(74, 222, 128, 0.3);
     }
+
+    /* Sound toggle button */
+    .sound-toggle {
+      position: absolute;
+      top: 20px;
+      right: 20px;
+      width: 50px;
+      height: 50px;
+      border-radius: 50%;
+      background: rgba(0, 0, 0, 0.6);
+      border: 2px solid rgba(255, 255, 255, 0.3);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: all 0.2s ease;
+      z-index: 100;
+    }
+
+    .sound-toggle:hover {
+      background: rgba(0, 0, 0, 0.8);
+      border-color: rgba(74, 222, 128, 0.6);
+    }
+
+    .sound-toggle svg {
+      width: 24px;
+      height: 24px;
+      fill: #4ade80;
+    }
+
+    .sound-toggle.muted svg {
+      fill: #ff6b6b;
+    }
   </style>
 </head>
 <body>
@@ -197,6 +230,14 @@
 
   <div class="game-area" id="gameArea">
     <canvas id="gameCanvas"></canvas>
+    <button class="sound-toggle" id="soundToggle" title="Toggle Sound">
+      <svg id="soundOnIcon" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+        <path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/>
+      </svg>
+      <svg id="soundOffIcon" style="display: none;" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+        <path d="M16.5 12c0-1.77-1.02-3.29-2.5-4.03v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51C20.63 14.91 21 13.5 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06c1.38-.31 2.63-.95 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z"/>
+      </svg>
+    </button>
   </div>
 
   <!-- QRCode.js library from CDN -->
@@ -1101,6 +1142,435 @@
     drawBackground();
 
     // ========================================
+    // SOUND SYSTEM - Web Audio API Retro Sounds
+    // ========================================
+
+    // Audio context (created on first user interaction)
+    let audioContext = null;
+    let soundEnabled = true;
+    let musicEnabled = true;
+    let masterGain = null;
+    let musicGain = null;
+    let currentMusicOscillators = [];
+
+    // Sound toggle button elements
+    const soundToggle = document.getElementById('soundToggle');
+    const soundOnIcon = document.getElementById('soundOnIcon');
+    const soundOffIcon = document.getElementById('soundOffIcon');
+
+    // Initialize audio context (must be called from user interaction)
+    function initAudio() {
+      if (audioContext) return;
+
+      try {
+        audioContext = new (window.AudioContext || window.webkitAudioContext)();
+        masterGain = audioContext.createGain();
+        masterGain.gain.value = 0.3; // Master volume
+        masterGain.connect(audioContext.destination);
+
+        musicGain = audioContext.createGain();
+        musicGain.gain.value = 0.15; // Music volume (quieter)
+        musicGain.connect(masterGain);
+
+        console.log('Audio system initialized');
+      } catch (e) {
+        console.warn('Could not initialize audio:', e);
+      }
+    }
+
+    // Toggle sound on/off
+    function toggleSound() {
+      soundEnabled = !soundEnabled;
+      musicEnabled = soundEnabled;
+
+      if (soundToggle) {
+        if (soundEnabled) {
+          soundToggle.classList.remove('muted');
+          soundOnIcon.style.display = 'block';
+          soundOffIcon.style.display = 'none';
+          // Resume music if it was playing
+          if (screenState === 'playing' && !gameState.isGameOver) {
+            startBackgroundMusic();
+          }
+        } else {
+          soundToggle.classList.add('muted');
+          soundOnIcon.style.display = 'none';
+          soundOffIcon.style.display = 'block';
+          stopBackgroundMusic();
+        }
+      }
+    }
+
+    // Sound toggle event listener
+    if (soundToggle) {
+      soundToggle.addEventListener('click', (e) => {
+        e.stopPropagation();
+        initAudio();
+        toggleSound();
+      });
+    }
+
+    // Play a tone with envelope (attack, decay)
+    function playTone(frequency, duration, type = 'square', attack = 0.01, decay = 0.1, volume = 1) {
+      if (!audioContext || !soundEnabled) return;
+
+      const oscillator = audioContext.createOscillator();
+      const gainNode = audioContext.createGain();
+
+      oscillator.type = type;
+      oscillator.frequency.setValueAtTime(frequency, audioContext.currentTime);
+
+      gainNode.gain.setValueAtTime(0, audioContext.currentTime);
+      gainNode.gain.linearRampToValueAtTime(volume, audioContext.currentTime + attack);
+      gainNode.gain.linearRampToValueAtTime(0, audioContext.currentTime + duration - decay);
+
+      oscillator.connect(gainNode);
+      gainNode.connect(masterGain);
+
+      oscillator.start(audioContext.currentTime);
+      oscillator.stop(audioContext.currentTime + duration);
+    }
+
+    // Play noise burst (for splash, squash effects)
+    function playNoise(duration, lowpass = 2000, volume = 1) {
+      if (!audioContext || !soundEnabled) return;
+
+      const bufferSize = audioContext.sampleRate * duration;
+      const buffer = audioContext.createBuffer(1, bufferSize, audioContext.sampleRate);
+      const data = buffer.getChannelData(0);
+
+      for (let i = 0; i < bufferSize; i++) {
+        data[i] = Math.random() * 2 - 1;
+      }
+
+      const noise = audioContext.createBufferSource();
+      noise.buffer = buffer;
+
+      const filter = audioContext.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(lowpass, audioContext.currentTime);
+
+      const gainNode = audioContext.createGain();
+      gainNode.gain.setValueAtTime(volume, audioContext.currentTime);
+      gainNode.gain.linearRampToValueAtTime(0, audioContext.currentTime + duration);
+
+      noise.connect(filter);
+      filter.connect(gainNode);
+      gainNode.connect(masterGain);
+
+      noise.start();
+    }
+
+    // === SOUND EFFECTS ===
+
+    // Hop sound - quick upward chirp
+    function playHopSound() {
+      if (!audioContext || !soundEnabled) return;
+
+      const osc = audioContext.createOscillator();
+      const gain = audioContext.createGain();
+
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(200, audioContext.currentTime);
+      osc.frequency.exponentialRampToValueAtTime(400, audioContext.currentTime + 0.05);
+
+      gain.gain.setValueAtTime(0.3, audioContext.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + 0.08);
+
+      osc.connect(gain);
+      gain.connect(masterGain);
+
+      osc.start();
+      osc.stop(audioContext.currentTime + 0.08);
+    }
+
+    // Splash sound - noise with descending pitch
+    function playSplashSound() {
+      if (!audioContext || !soundEnabled) return;
+
+      // White noise component
+      playNoise(0.3, 3000, 0.4);
+
+      // Bubbling descending tone
+      const osc = audioContext.createOscillator();
+      const gain = audioContext.createGain();
+
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(800, audioContext.currentTime);
+      osc.frequency.exponentialRampToValueAtTime(100, audioContext.currentTime + 0.3);
+
+      gain.gain.setValueAtTime(0.3, audioContext.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + 0.3);
+
+      osc.connect(gain);
+      gain.connect(masterGain);
+
+      osc.start();
+      osc.stop(audioContext.currentTime + 0.3);
+    }
+
+    // Squash sound - harsh noise burst with low frequency thud
+    function playSquashSound() {
+      if (!audioContext || !soundEnabled) return;
+
+      // Impact noise
+      playNoise(0.15, 1500, 0.5);
+
+      // Low thud
+      const osc = audioContext.createOscillator();
+      const gain = audioContext.createGain();
+
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(100, audioContext.currentTime);
+      osc.frequency.exponentialRampToValueAtTime(30, audioContext.currentTime + 0.1);
+
+      gain.gain.setValueAtTime(0.5, audioContext.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + 0.15);
+
+      osc.connect(gain);
+      gain.connect(masterGain);
+
+      osc.start();
+      osc.stop(audioContext.currentTime + 0.15);
+    }
+
+    // Goal jingle - triumphant ascending arpeggio
+    function playGoalSound() {
+      if (!audioContext || !soundEnabled) return;
+
+      // C major arpeggio: C5, E5, G5, C6
+      const notes = [523.25, 659.25, 783.99, 1046.50];
+      const noteDuration = 0.12;
+
+      notes.forEach((freq, i) => {
+        const startTime = audioContext.currentTime + i * noteDuration;
+
+        const osc = audioContext.createOscillator();
+        const gain = audioContext.createGain();
+
+        osc.type = 'square';
+        osc.frequency.setValueAtTime(freq, startTime);
+
+        gain.gain.setValueAtTime(0, startTime);
+        gain.gain.linearRampToValueAtTime(0.25, startTime + 0.02);
+        gain.gain.linearRampToValueAtTime(0.15, startTime + noteDuration * 0.8);
+        gain.gain.linearRampToValueAtTime(0, startTime + noteDuration);
+
+        osc.connect(gain);
+        gain.connect(masterGain);
+
+        osc.start(startTime);
+        osc.stop(startTime + noteDuration + 0.05);
+      });
+
+      // Final chord
+      const chordTime = audioContext.currentTime + notes.length * noteDuration;
+      [523.25, 659.25, 783.99].forEach(freq => {
+        const osc = audioContext.createOscillator();
+        const gain = audioContext.createGain();
+
+        osc.type = 'square';
+        osc.frequency.setValueAtTime(freq, chordTime);
+
+        gain.gain.setValueAtTime(0, chordTime);
+        gain.gain.linearRampToValueAtTime(0.15, chordTime + 0.02);
+        gain.gain.linearRampToValueAtTime(0, chordTime + 0.4);
+
+        osc.connect(gain);
+        gain.connect(masterGain);
+
+        osc.start(chordTime);
+        osc.stop(chordTime + 0.5);
+      });
+    }
+
+    // Game over melody - descending sad tune
+    function playGameOverMelody() {
+      if (!audioContext || !soundEnabled) return;
+
+      // Stop background music first
+      stopBackgroundMusic();
+
+      // Descending minor melody
+      const notes = [
+        { freq: 392.00, dur: 0.3 },  // G4
+        { freq: 349.23, dur: 0.3 },  // F4
+        { freq: 329.63, dur: 0.3 },  // E4
+        { freq: 293.66, dur: 0.5 },  // D4
+        { freq: 261.63, dur: 0.8 }   // C4 (held)
+      ];
+
+      let time = audioContext.currentTime;
+
+      notes.forEach((note, i) => {
+        const osc = audioContext.createOscillator();
+        const gain = audioContext.createGain();
+
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(note.freq, time);
+
+        gain.gain.setValueAtTime(0, time);
+        gain.gain.linearRampToValueAtTime(0.3, time + 0.03);
+        gain.gain.setValueAtTime(0.25, time + note.dur * 0.7);
+        gain.gain.linearRampToValueAtTime(0, time + note.dur);
+
+        osc.connect(gain);
+        gain.connect(masterGain);
+
+        osc.start(time);
+        osc.stop(time + note.dur + 0.1);
+
+        time += note.dur;
+      });
+    }
+
+    // Timeout death sound - ticking then buzzer
+    function playTimeoutSound() {
+      if (!audioContext || !soundEnabled) return;
+
+      // Final buzzer
+      const osc = audioContext.createOscillator();
+      const gain = audioContext.createGain();
+
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(150, audioContext.currentTime);
+
+      gain.gain.setValueAtTime(0.3, audioContext.currentTime);
+      gain.gain.linearRampToValueAtTime(0, audioContext.currentTime + 0.4);
+
+      osc.connect(gain);
+      gain.connect(masterGain);
+
+      osc.start();
+      osc.stop(audioContext.currentTime + 0.4);
+    }
+
+    // Difficulty level up sound
+    function playLevelUpSound() {
+      if (!audioContext || !soundEnabled) return;
+
+      // Ascending fanfare
+      const notes = [392.00, 493.88, 587.33, 783.99]; // G4, B4, D5, G5
+      const noteDuration = 0.1;
+
+      notes.forEach((freq, i) => {
+        const startTime = audioContext.currentTime + i * noteDuration;
+
+        const osc = audioContext.createOscillator();
+        const gain = audioContext.createGain();
+
+        osc.type = 'square';
+        osc.frequency.setValueAtTime(freq, startTime);
+
+        gain.gain.setValueAtTime(0.25, startTime);
+        gain.gain.linearRampToValueAtTime(0, startTime + noteDuration * 0.9);
+
+        osc.connect(gain);
+        gain.connect(masterGain);
+
+        osc.start(startTime);
+        osc.stop(startTime + noteDuration);
+      });
+    }
+
+    // === BACKGROUND MUSIC ===
+
+    // Simple 8-bit style background loop
+    let musicInterval = null;
+    let musicNoteIndex = 0;
+
+    // Background music pattern (bass line + melody)
+    const MUSIC_BASS = [
+      130.81, 130.81, 146.83, 146.83, // C3, C3, D3, D3
+      164.81, 164.81, 146.83, 146.83, // E3, E3, D3, D3
+      130.81, 130.81, 174.61, 174.61, // C3, C3, F3, F3
+      164.81, 146.83, 130.81, 130.81  // E3, D3, C3, C3
+    ];
+
+    const MUSIC_MELODY = [
+      523.25, 0, 587.33, 0,           // C5, rest, D5, rest
+      659.25, 0, 587.33, 0,           // E5, rest, D5, rest
+      523.25, 0, 698.46, 0,           // C5, rest, F5, rest
+      659.25, 587.33, 523.25, 0       // E5, D5, C5, rest
+    ];
+
+    function playMusicNote() {
+      if (!audioContext || !musicEnabled) return;
+
+      const bassFreq = MUSIC_BASS[musicNoteIndex % MUSIC_BASS.length];
+      const melodyFreq = MUSIC_MELODY[musicNoteIndex % MUSIC_MELODY.length];
+
+      // Bass note
+      if (bassFreq > 0) {
+        const bassOsc = audioContext.createOscillator();
+        const bassGain = audioContext.createGain();
+
+        bassOsc.type = 'triangle';
+        bassOsc.frequency.setValueAtTime(bassFreq, audioContext.currentTime);
+
+        bassGain.gain.setValueAtTime(0.15, audioContext.currentTime);
+        bassGain.gain.linearRampToValueAtTime(0, audioContext.currentTime + 0.15);
+
+        bassOsc.connect(bassGain);
+        bassGain.connect(musicGain);
+
+        bassOsc.start();
+        bassOsc.stop(audioContext.currentTime + 0.18);
+      }
+
+      // Melody note
+      if (melodyFreq > 0) {
+        const melodyOsc = audioContext.createOscillator();
+        const melodyGain = audioContext.createGain();
+
+        melodyOsc.type = 'square';
+        melodyOsc.frequency.setValueAtTime(melodyFreq, audioContext.currentTime);
+
+        melodyGain.gain.setValueAtTime(0.1, audioContext.currentTime);
+        melodyGain.gain.linearRampToValueAtTime(0, audioContext.currentTime + 0.12);
+
+        melodyOsc.connect(melodyGain);
+        melodyGain.connect(musicGain);
+
+        melodyOsc.start();
+        melodyOsc.stop(audioContext.currentTime + 0.15);
+      }
+
+      musicNoteIndex++;
+    }
+
+    function startBackgroundMusic() {
+      if (!audioContext || !musicEnabled || musicInterval) return;
+
+      musicNoteIndex = 0;
+      musicInterval = setInterval(playMusicNote, 200); // 300 BPM (200ms per eighth note)
+    }
+
+    function stopBackgroundMusic() {
+      if (musicInterval) {
+        clearInterval(musicInterval);
+        musicInterval = null;
+      }
+    }
+
+    // Export sound functions
+    window.FroggerSounds = {
+      init: initAudio,
+      toggle: toggleSound,
+      hop: playHopSound,
+      splash: playSplashSound,
+      squash: playSquashSound,
+      goal: playGoalSound,
+      gameOver: playGameOverMelody,
+      timeout: playTimeoutSound,
+      levelUp: playLevelUpSound,
+      startMusic: startBackgroundMusic,
+      stopMusic: stopBackgroundMusic,
+      get enabled() { return soundEnabled; },
+      get musicEnabled() { return musicEnabled; }
+    };
+
+    // ========================================
     // GAME STATE & FROG MOVEMENT LOGIC
     // ========================================
 
@@ -1319,6 +1789,9 @@
       frog.hopProgress = 0;
       frog.canMove = false;
 
+      // Play hop sound
+      playHopSound();
+
       // Hop animation will be handled in game loop
     }
 
@@ -1398,6 +1871,8 @@
         gameState.difficultyLevel++;
         // Trigger visual flash effect
         gameState.difficultyFlashTimer = gameState.difficultyFlashDuration;
+        // Play level up sound
+        playLevelUpSound();
         console.log(`Difficulty increased to level ${gameState.difficultyLevel}!`);
       }
 
@@ -1406,6 +1881,9 @@
 
     // Handle frog reaching home (lilypad)
     function handleFrogReachHome() {
+      // Play goal jingle
+      playGoalSound();
+
       // Award bonuses
       awardGoalBonus();
 
@@ -1981,6 +2459,10 @@
       resetFrog();
       initializeVehicles();
       initializeRiverPlatforms();
+
+      // Initialize audio and start background music
+      initAudio();
+      startBackgroundMusic();
     }
 
     // Legacy startGame function for compatibility
@@ -1999,6 +2481,9 @@
       resetFrog();
       initializeVehicles();
       initializeRiverPlatforms();
+
+      // Restart background music
+      startBackgroundMusic();
     }
 
     // Stop the game
@@ -2750,6 +3235,15 @@
 
       console.log('Frog died:', cause);
 
+      // Play appropriate death sound
+      if (cause === 'drowned' || cause === 'carried') {
+        playSplashSound();
+      } else if (cause === 'hit') {
+        playSquashSound();
+      } else if (cause === 'timeout') {
+        playTimeoutSound();
+      }
+
       // Start death animation
       gameState.isDying = true;
       gameState.deathTimer = 0;
@@ -2770,6 +3264,10 @@
         // Game over
         gameState.isGameOver = true;
         gameState.lives = 0;
+
+        // Stop background music and play game over melody
+        stopBackgroundMusic();
+        playGameOverMelody();
 
         // Check if score qualifies for leaderboard
         if (qualifiesForLeaderboard(gameState.score)) {

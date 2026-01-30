@@ -254,10 +254,9 @@
     const IS_IP_HOST = /^[0-9.]+$/.test(GAME_HOSTNAME);
     const IS_DEV_HOST = GAME_HOSTNAME === 'localhost' || IS_IP_HOST;
 
-    // WebSocket URL: dev uses direct port, production uses subdomain
-    const WS_URL = IS_DEV_HOST || !IS_SSL
-      ? `ws://${GAME_HOSTNAME}:3000`
-      : `wss://ws.${GAME_HOSTNAME}`;
+    // WebSocket URL: use same-origin reverse proxy at /ws so we don't need a
+    // dedicated external port (important for PaaS like Coolify).
+    const WS_URL = `${IS_SSL ? 'wss' : 'ws'}://${window.location.host}/ws`;
 
     // Controller URL: same host but different page
     const CONTROLLER_BASE_URL = IS_SSL

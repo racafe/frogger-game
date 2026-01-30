@@ -383,11 +383,9 @@
     const IS_IP_HOST = /^[0-9.]+$/.test(CONTROLLER_HOSTNAME);
     const IS_DEV_HOST = CONTROLLER_HOSTNAME === 'localhost' || IS_IP_HOST;
 
-    // In dev we talk directly to ws://<host>:3000 (no ws. prefix),
-    // in production we use wss://ws.<domain> (default 443).
-    const WS_URL = IS_DEV_HOST || !IS_SSL
-      ? `ws://${CONTROLLER_HOSTNAME}:3000`
-      : `wss://ws.${CONTROLLER_HOSTNAME}`;
+    // WebSocket URL: use same-origin reverse proxy at /ws so we don't need a
+    // dedicated external port (important for PaaS like Coolify).
+    const WS_URL = `${IS_SSL ? 'wss' : 'ws'}://${window.location.host}/ws`;
 
     // Get room code from URL
     const urlParams = new URLSearchParams(window.location.search);

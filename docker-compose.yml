@@ -1,0 +1,22 @@
+services:
+  ws:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      PORT: "${WS_PORT-3000}"
+    ports:
+      - "${WS_PORT-3000}:${WS_PORT-3000}" # WebSocket server
+    restart: unless-stopped
+
+  web:
+    image: nginx:alpine
+    depends_on:
+      - ws
+    ports:
+      - "${WEB_PORT-8080}:80"
+    volumes:
+      - ./index.html:/usr/share/nginx/html/index.html:ro
+      - ./controller.html:/usr/share/nginx/html/controller.html:ro
+    restart: unless-stopped
+

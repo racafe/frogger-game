@@ -1058,8 +1058,33 @@
       score: 0,
       highestRow: 13,          // Track highest row reached this life (lower number = further progress)
       frogsHome: 0,            // Number of frogs successfully reached home
-      difficultyLevel: 1       // Increases as frogs reach home
+      difficultyLevel: 1,      // Increases as frogs reach home
+
+      // Difficulty visual feedback
+      difficultyFlashTimer: 0,  // Timer for screen flash effect when difficulty increases
+      difficultyFlashDuration: 500  // Flash duration in ms
     };
+
+    // Difficulty progression constants
+    const MAX_DIFFICULTY = 10;            // Cap difficulty level
+    const SPEED_INCREASE_PER_LEVEL = 0.08; // 8% speed increase per level
+    const GAP_DECREASE_PER_LEVEL = 0.05;   // 5% gap decrease per level
+    const DIVE_SPEED_INCREASE = 0.1;       // 10% faster dive cycle per level
+
+    // Get speed multiplier for current difficulty
+    function getDifficultySpeedMultiplier() {
+      return 1 + (gameState.difficultyLevel - 1) * SPEED_INCREASE_PER_LEVEL;
+    }
+
+    // Get gap multiplier for current difficulty (smaller = harder)
+    function getDifficultyGapMultiplier() {
+      return Math.max(0.5, 1 - (gameState.difficultyLevel - 1) * GAP_DECREASE_PER_LEVEL);
+    }
+
+    // Get dive cycle multiplier for turtles (smaller = faster diving)
+    function getDifficultyDiveMultiplier() {
+      return Math.max(0.5, 1 - (gameState.difficultyLevel - 1) * DIVE_SPEED_INCREASE);
+    }
 
     // Scoring constants
     const SCORE_PER_ROW = 10;           // Points for each row advanced
@@ -1218,9 +1243,12 @@
       gameState.score += timeBonus + goalBonus;
       gameState.frogsHome++;
 
-      // Increase difficulty every 5 frogs (score multiplier)
-      if (gameState.frogsHome % 5 === 0) {
+      // Increase difficulty every 5 frogs (with cap at MAX_DIFFICULTY)
+      if (gameState.frogsHome % 5 === 0 && gameState.difficultyLevel < MAX_DIFFICULTY) {
         gameState.difficultyLevel++;
+        // Trigger visual flash effect
+        gameState.difficultyFlashTimer = gameState.difficultyFlashDuration;
+        console.log(`Difficulty increased to level ${gameState.difficultyLevel}!`);
       }
 
       console.log(`Goal reached! Time bonus: ${timeBonus}, Goal bonus: ${goalBonus}, Total score: ${gameState.score}`);
@@ -1429,6 +1457,28 @@
       ctx.textAlign = 'left'; // Reset text alignment
     }
 
+    // Draw difficulty increase flash effect
+    function drawDifficultyFlash() {
+      if (gameState.difficultyFlashTimer <= 0) return;
+
+      // Calculate flash intensity (fades out over time)
+      const flashProgress = gameState.difficultyFlashTimer / gameState.difficultyFlashDuration;
+      const alpha = flashProgress * 0.4; // Max 40% opacity
+
+      // Yellow/gold flash overlay
+      ctx.fillStyle = `rgba(255, 215, 0, ${alpha})`;
+      ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+
+      // Show "LEVEL UP!" text during flash
+      if (flashProgress > 0.3) {
+        ctx.fillStyle = `rgba(255, 255, 0, ${flashProgress})`;
+        ctx.font = `bold ${14 * SCALE}px "Courier New", monospace`;
+        ctx.textAlign = 'center';
+        ctx.fillText(`LEVEL ${gameState.difficultyLevel}!`, CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2);
+        ctx.textAlign = 'left';
+      }
+    }
+
     // Main render function
     function render() {
       const sprites = window.FroggerSprites;
@@ -1456,6 +1506,9 @@
       drawLivesDisplay();
       drawScoreDisplay();
       drawTimerBar();
+
+      // Draw difficulty increase flash overlay
+      drawDifficultyFlash();
 
       // Draw game over overlay if game is over
       if (gameState.isGameOver) {
@@ -1503,6 +1556,14 @@
         if (gameState.deathTimer >= DEATH_ANIMATION_DURATION) {
           // Death animation complete
           finishDeath();
+        }
+      }
+
+      // Update difficulty flash timer
+      if (gameState.difficultyFlashTimer > 0) {
+        gameState.difficultyFlashTimer -= deltaTime;
+        if (gameState.difficultyFlashTimer < 0) {
+          gameState.difficultyFlashTimer = 0;
         }
       }
 
@@ -1734,10 +1795,11 @@
     // Update vehicle positions
     function updateVehicles(deltaTime) {
       const deltaSeconds = deltaTime / 1000;
+      const speedMultiplier = getDifficultySpeedMultiplier();
 
-      // Update each vehicle position
+      // Update each vehicle position with difficulty-adjusted speed
       vehicles.forEach(vehicle => {
-        vehicle.x += vehicle.speed * vehicle.direction * deltaSeconds;
+        vehicle.x += vehicle.speed * speedMultiplier * vehicle.direction * deltaSeconds;
       });
 
       // Remove vehicles that have left the screen and wrap around
@@ -1755,12 +1817,15 @@
       }
 
       // Spawn new vehicles based on timers
+      const gapMultiplier = getDifficultyGapMultiplier();
+
       ROAD_LANE_CONFIG.forEach((lane, laneIndex) => {
         laneSpawnTimers[laneIndex] -= deltaTime;
 
         if (laneSpawnTimers[laneIndex] <= 0) {
           // Check if we can spawn (ensure minimum gap from last vehicle in lane)
           const laneVehicles = vehicles.filter(v => v.laneIndex === laneIndex);
+          const adjustedGap = lane.minGap * gapMultiplier; // Smaller gaps at higher difficulty
 
           let canSpawn = true;
 
@@ -1773,7 +1838,7 @@
                 v.x < closest.x ? v : closest, laneVehicles[0]);
 
               // Only spawn if closest vehicle has moved far enough
-              if (closestVehicle.x < lane.minGap) {
+              if (closestVehicle.x < adjustedGap) {
                 canSpawn = false;
               }
             } else {
@@ -1782,7 +1847,7 @@
                 v.x > closest.x ? v : closest, laneVehicles[0]);
 
               // Only spawn if closest vehicle has moved far enough
-              if (closestVehicle.x + closestVehicle.width > 224 - lane.minGap) {
+              if (closestVehicle.x + closestVehicle.width > 224 - adjustedGap) {
                 canSpawn = false;
               }
             }
@@ -1793,8 +1858,10 @@
           }
 
           // Reset timer with some randomness to prevent predictable patterns
-          const jitter = (Math.random() - 0.5) * lane.spawnInterval * 0.4;
-          laneSpawnTimers[laneIndex] = lane.spawnInterval + jitter;
+          // Spawn intervals also decrease with difficulty
+          const adjustedInterval = lane.spawnInterval * gapMultiplier;
+          const jitter = (Math.random() - 0.5) * adjustedInterval * 0.4;
+          laneSpawnTimers[laneIndex] = adjustedInterval + jitter;
         }
       });
     }
@@ -1931,18 +1998,24 @@
     function updateTurtleDiveState(platform, deltaTime) {
       if (!platform.canDive || !platform.type.startsWith('turtle')) return;
 
+      // Difficulty affects how fast turtles dive (faster cycle = more frequent diving)
+      const diveMultiplier = getDifficultyDiveMultiplier();
+      const adjustedDiveCycle = TURTLE_DIVE_CYCLE * diveMultiplier;
+      const adjustedSurfaceTime = TURTLE_SURFACE_TIME * diveMultiplier;
+      const adjustedDiveTime = TURTLE_DIVE_TIME * diveMultiplier;
+
       platform.diveTimer += deltaTime;
 
-      // Calculate position in dive cycle
-      const cyclePosition = platform.diveTimer % TURTLE_DIVE_CYCLE;
+      // Calculate position in dive cycle (difficulty-adjusted)
+      const cyclePosition = platform.diveTimer % adjustedDiveCycle;
 
-      if (cyclePosition < TURTLE_SURFACE_TIME * 0.9) {
+      if (cyclePosition < adjustedSurfaceTime * 0.9) {
         platform.diveState = 'surfaced';
-      } else if (cyclePosition < TURTLE_SURFACE_TIME) {
+      } else if (cyclePosition < adjustedSurfaceTime) {
         platform.diveState = 'diving1'; // Warning - about to dive
-      } else if (cyclePosition < TURTLE_SURFACE_TIME + TURTLE_DIVE_TIME * 0.3) {
+      } else if (cyclePosition < adjustedSurfaceTime + adjustedDiveTime * 0.3) {
         platform.diveState = 'diving2'; // Partially submerged
-      } else if (cyclePosition < TURTLE_SURFACE_TIME + TURTLE_DIVE_TIME * 0.7) {
+      } else if (cyclePosition < adjustedSurfaceTime + adjustedDiveTime * 0.7) {
         platform.diveState = 'submerged'; // Fully underwater - NOT SAFE
       } else {
         platform.diveState = 'diving2'; // Coming back up
@@ -1952,12 +2025,13 @@
     // Update river platform positions
     function updateRiverPlatforms(deltaTime) {
       const deltaSeconds = deltaTime / 1000;
+      const speedMultiplier = getDifficultySpeedMultiplier();
 
-      // Update each platform position and dive state
+      // Update each platform position with difficulty-adjusted speed and dive state
       riverPlatforms.forEach(platform => {
-        platform.x += platform.speed * platform.direction * deltaSeconds;
+        platform.x += platform.speed * speedMultiplier * platform.direction * deltaSeconds;
 
-        // Update turtle dive animation
+        // Update turtle dive animation (with difficulty-adjusted cycle)
         updateTurtleDiveState(platform, deltaTime);
       });
 
@@ -1973,6 +2047,8 @@
       }
 
       // Spawn new platforms
+      // Note: For river, we DON'T decrease gaps (would make it impossible)
+      // Instead we keep same gaps but platforms move faster at higher difficulty
       RIVER_LANE_CONFIG.forEach((lane, laneIndex) => {
         riverSpawnTimers[laneIndex] -= deltaTime;
 
@@ -2217,6 +2293,9 @@
       gameState.highestRow = 13;
       gameState.frogsHome = 0;
       gameState.difficultyLevel = 1;
+
+      // Reset difficulty flash
+      gameState.difficultyFlashTimer = 0;
     }
 
     // Export river functions

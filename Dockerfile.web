@@ -1,0 +1,6 @@
+FROM nginx:alpine
+
+# Ship static HTML inside the image to avoid fragile bind-mounts in PaaS (e.g. Coolify).
+COPY index.html /usr/share/nginx/html/index.html
+COPY controller.html /usr/share/nginx/html/controller.html
+

@@ -2552,21 +2552,21 @@
 
       switch (direction) {
         case 'up':
-          // Cycle letter up (A -> B -> C ... -> Z -> A)
+          // Cycle letter up (previous letter: A -> Z -> Y ... -> B -> A)
           {
             const currentLetter = gameState.initials[gameState.currentInitialIndex];
             const currentIndex = LETTERS.indexOf(currentLetter);
-            const newIndex = (currentIndex + 1) % LETTERS.length;
+            const newIndex = (currentIndex - 1 + LETTERS.length) % LETTERS.length;
             gameState.initials[gameState.currentInitialIndex] = LETTERS[newIndex];
           }
           break;
 
         case 'down':
-          // Cycle letter down (A -> Z -> Y ... -> B -> A)
+          // Cycle letter down (next letter: A -> B -> C ... -> Z -> A)
           {
             const currentLetter = gameState.initials[gameState.currentInitialIndex];
             const currentIndex = LETTERS.indexOf(currentLetter);
-            const newIndex = (currentIndex - 1 + LETTERS.length) % LETTERS.length;
+            const newIndex = (currentIndex + 1) % LETTERS.length;
             gameState.initials[gameState.currentInitialIndex] = LETTERS[newIndex];
           }
           break;

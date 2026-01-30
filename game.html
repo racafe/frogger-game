@@ -4,6 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Frogger - Game Screen</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231a1a2e'/%3E%3Cpath d='M18 36c0 8 6 14 14 14s14-6 14-14V22c0-4-3-7-7-7H25c-4 0-7 3-7 7v14z' fill='%234ade80'/%3E%3Ccircle cx='26' cy='26' r='3' fill='%230b1220'/%3E%3Ccircle cx='38' cy='26' r='3' fill='%230b1220'/%3E%3Cpath d='M25 36c2 3 5 5 7 5s5-2 7-5' stroke='%230b1220' stroke-width='4' stroke-linecap='round' fill='none'/%3E%3C/svg%3E">
   <style>
     * {
       margin: 0;
@@ -240,8 +241,9 @@
     </button>
   </div>
 
-  <!-- QRCode.js library from CDN -->
-  <script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.3/build/qrcode.min.js"></script>
+  <!-- qrcode browser bundle from CDN (exposes global `QRCode`) -->
+  <!-- Note: newer qrcode versions removed `build/` bundles; pin to one that includes them. -->
+  <script src="https://cdn.jsdelivr.net/npm/qrcode@1.2.2/build/qrcode.min.js"></script>
 
   <script type="module">
     // Configuration
@@ -297,8 +299,15 @@
       // Clear any existing QR code
       qrcodeElement.innerHTML = '';
 
+      const qr = globalThis.QRCode;
+      if (!qr || typeof qr.toCanvas !== 'function') {
+        console.error('QR library not loaded (QRCode.toCanvas missing).');
+        controllerUrlElement.textContent = controllerUrl;
+        return;
+      }
+
       // Generate new QR code
-      QRCode.toCanvas(controllerUrl, {
+      qr.toCanvas(controllerUrl, {
         width: 200,
         margin: 0,
         color: {
@@ -861,63 +870,63 @@
     // ========================================
 
     // Title letter color (bright green)
-    const TL = COLORS.FROG_GREEN;
+    const TL_TITLE = COLORS.FROG_GREEN;
     const TD2 = COLORS.FROG_DARK;
 
     // Each letter is 8x8 pixels
     const TITLE_F = [
-      [TL, TL, TL, TL, TL, TL, TL, _],
-      [TL, TL, TL, TL, TL, TL, TL, _],
-      [TL, TL, _, _, _, _, _, _],
-      [TL, TL, TL, TL, TL, _, _, _],
-      [TL, TL, TL, TL, TL, _, _, _],
-      [TL, TL, _, _, _, _, _, _],
-      [TL, TL, _, _, _, _, _, _],
-      [TL, TL, _, _, _, _, _, _]
+      [TL_TITLE, TL_TITLE, TL_TITLE, TL_TITLE, TL_TITLE, TL_TITLE, TL_TITLE, _],
+      [TL_TITLE, TL_TITLE, TL_TITLE, TL_TITLE, TL_TITLE, TL_TITLE, TL_TITLE, _],
+      [TL_TITLE, TL_TITLE, _, _, _, _, _, _],
+      [TL_TITLE, TL_TITLE, TL_TITLE, TL_TITLE, TL_TITLE, _, _, _],
+      [TL_TITLE, TL_TITLE, TL_TITLE, TL_TITLE, TL_TITLE, _, _, _],
+      [TL_TITLE, TL_TITLE, _, _, _, _, _, _],
+      [TL_TITLE, TL_TITLE, _, _, _, _, _, _],
+      [TL_TITLE, TL_TITLE, _, _, _, _, _, _]
     ];
 
     const TITLE_R = [
-      [TL, TL, TL, TL, TL, TL, _, _],
-      [TL, TL, _, _, _, TL, TL, _],
-      [TL, TL, _, _, _, TL, TL, _],
-      [TL, TL, TL, TL, TL, TL, _, _],
-      [TL, TL, TL, TL, _, _, _, _],
-      [TL, TL, _, TL, TL, _, _, _],
-      [TL, TL, _, _, TL, TL, _, _],
-      [TL, TL, _, _, _, TL, TL, _]
+      [TL_TITLE, TL_TITLE, TL_TITLE, TL_TITLE, TL_TITLE, TL_TITLE, _, _],
+      [TL_TITLE, TL_TITLE, _, _, _, TL_TITLE, TL_TITLE, _],
+      [TL_TITLE, TL_TITLE, _, _, _, TL_TITLE, TL_TITLE, _],
+      [TL_TITLE, TL_TITLE, TL_TITLE, TL_TITLE, TL_TITLE, TL_TITLE, _, _],
+      [TL_TITLE, TL_TITLE, TL_TITLE, TL_TITLE, _, _, _, _],
+      [TL_TITLE, TL_TITLE, _, TL_TITLE, TL_TITLE, _, _, _],
+      [TL_TITLE, TL_TITLE, _, _, TL_TITLE, TL_TITLE, _, _],
+      [TL_TITLE, TL_TITLE, _, _, _, TL_TITLE, TL_TITLE, _]
     ];
 
     const TITLE_O = [
-      [_, TL, TL, TL, TL, TL, _, _],
-      [TL, TL, _, _, _, TL, TL, _],
-      [TL, TL, _, _, _, TL, TL, _],
-      [TL, TL, _, _, _, TL, TL, _],
-      [TL, TL, _, _, _, TL, TL, _],
-      [TL, TL, _, _, _, TL, TL, _],
-      [TL, TL, _, _, _, TL, TL, _],
-      [_, TL, TL, TL, TL, TL, _, _]
+      [_, TL_TITLE, TL_TITLE, TL_TITLE, TL_TITLE, TL_TITLE, _, _],
+      [TL_TITLE, TL_TITLE, _, _, _, TL_TITLE, TL_TITLE, _],
+      [TL_TITLE, TL_TITLE, _, _, _, TL_TITLE, TL_TITLE, _],
+      [TL_TITLE, TL_TITLE, _, _, _, TL_TITLE, TL_TITLE, _],
+      [TL_TITLE, TL_TITLE, _, _, _, TL_TITLE, TL_TITLE, _],
+      [TL_TITLE, TL_TITLE, _, _, _, TL_TITLE, TL_TITLE, _],
+      [TL_TITLE, TL_TITLE, _, _, _, TL_TITLE, TL_TITLE, _],
+      [_, TL_TITLE, TL_TITLE, TL_TITLE, TL_TITLE, TL_TITLE, _, _]
     ];
 
     const TITLE_G = [
-      [_, TL, TL, TL, TL, TL, _, _],
-      [TL, TL, _, _, _, TL, TL, _],
-      [TL, TL, _, _, _, _, _, _],
-      [TL, TL, _, TL, TL, TL, TL, _],
-      [TL, TL, _, _, _, TL, TL, _],
-      [TL, TL, _, _, _, TL, TL, _],
-      [TL, TL, _, _, _, TL, TL, _],
-      [_, TL, TL, TL, TL, TL, _, _]
+      [_, TL_TITLE, TL_TITLE, TL_TITLE, TL_TITLE, TL_TITLE, _, _],
+      [TL_TITLE, TL_TITLE, _, _, _, TL_TITLE, TL_TITLE, _],
+      [TL_TITLE, TL_TITLE, _, _, _, _, _, _],
+      [TL_TITLE, TL_TITLE, _, TL_TITLE, TL_TITLE, TL_TITLE, TL_TITLE, _],
+      [TL_TITLE, TL_TITLE, _, _, _, TL_TITLE, TL_TITLE, _],
+      [TL_TITLE, TL_TITLE, _, _, _, TL_TITLE, TL_TITLE, _],
+      [TL_TITLE, TL_TITLE, _, _, _, TL_TITLE, TL_TITLE, _],
+      [_, TL_TITLE, TL_TITLE, TL_TITLE, TL_TITLE, TL_TITLE, _, _]
     ];
 
     const TITLE_E = [
-      [TL, TL, TL, TL, TL, TL, TL, _],
-      [TL, TL, TL, TL, TL, TL, TL, _],
-      [TL, TL, _, _, _, _, _, _],
-      [TL, TL, TL, TL, TL, _, _, _],
-      [TL, TL, TL, TL, TL, _, _, _],
-      [TL, TL, _, _, _, _, _, _],
-      [TL, TL, TL, TL, TL, TL, TL, _],
-      [TL, TL, TL, TL, TL, TL, TL, _]
+      [TL_TITLE, TL_TITLE, TL_TITLE, TL_TITLE, TL_TITLE, TL_TITLE, TL_TITLE, _],
+      [TL_TITLE, TL_TITLE, TL_TITLE, TL_TITLE, TL_TITLE, TL_TITLE, TL_TITLE, _],
+      [TL_TITLE, TL_TITLE, _, _, _, _, _, _],
+      [TL_TITLE, TL_TITLE, TL_TITLE, TL_TITLE, TL_TITLE, _, _, _],
+      [TL_TITLE, TL_TITLE, TL_TITLE, TL_TITLE, TL_TITLE, _, _, _],
+      [TL_TITLE, TL_TITLE, _, _, _, _, _, _],
+      [TL_TITLE, TL_TITLE, TL_TITLE, TL_TITLE, TL_TITLE, TL_TITLE, TL_TITLE, _],
+      [TL_TITLE, TL_TITLE, TL_TITLE, TL_TITLE, TL_TITLE, TL_TITLE, TL_TITLE, _]
     ];
 
     // Array of letters for "FROGGER"
